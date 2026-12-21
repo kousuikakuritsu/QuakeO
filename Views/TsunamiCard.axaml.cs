@@ -10,6 +10,20 @@ namespace QuakeO.Views;
 public partial class TsunamiCard : UserControl
 {
     internal Control VisibleTable => Table;
+    internal event Action? ReservationChanged;
+    private int _largestPage;
+    internal double ReservedHeight
+    {
+        get
+        {
+            if (!Table.IsVisible)
+                return 0;
+            var height = (JapanClock.IsVisible ? JapanClock.Height : 0) +
+                         _largestPage * TsunamiTableLine.RowHeight + (Footer.IsVisible ? Footer.Height : 0);
+            // Match Table's uniform DownOnly Viewbox, even on a short last page.
+            return Math.Min(Bounds.Height, height * Math.Min(1, Bounds.Width / TableBody.Width));
+        }
+    }
     private readonly DispatcherTimer _timer = new();
     private TsunamiReport? _report;
     private bool _simulated;
@@ -39,6 +53,7 @@ public partial class TsunamiCard : UserControl
         {
             if (_report is not null && _capacity != Capacity())
                 Repaginate();
+            ReservationChanged?.Invoke();
         };
     }
 
@@ -48,12 +63,14 @@ public partial class TsunamiCard : UserControl
         _report = null;
         _areas = [];
         _pages.Clear();
+        _largestPage = 0;
         Lines.Children.Clear();
         PageNumber.Text = "";
         PageNumber.IsVisible = false;
         Footer.IsVisible = false;
         JapanClock.IsVisible = false;
         Table.IsVisible = false;
+        ReservationChanged?.Invoke();
     }
 
     private void UpdateClock(DateTimeOffset now)
@@ -101,6 +118,7 @@ public partial class TsunamiCard : UserControl
             Status.Foreground = Brushes.White;
             Footer.IsVisible = true;
             Table.IsVisible = true;
+            ReservationChanged?.Invoke();
             return;
         }
 
@@ -121,6 +139,7 @@ public partial class TsunamiCard : UserControl
         _timer.Interval = TimeSpan.FromSeconds(settings.TsunamiPageSeconds);
         Repaginate(priority);
         Table.IsVisible = true;
+        ReservationChanged?.Invoke();
     }
 
     private int Capacity() => Math.Clamp(
@@ -132,6 +151,7 @@ public partial class TsunamiCard : UserControl
         _timer.Stop();
         _capacity = Capacity();
         _pages = TsunamiTable.Paginate(_report!, _areas, _capacity);
+        _largestPage = _pages.Max(page => page.Count);
         var start = priority is null ? 0 :
             _pages.FindIndex(page => page.Any(row => ReferenceEquals(row.Observation, priority)));
         ShowPage(Math.Max(0, start));

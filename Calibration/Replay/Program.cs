@@ -2,6 +2,30 @@ using QuakeO.Configuration;
 using QuakeO.Maps;
 using QuakeO.Models;
 
+if (args is ["settings"])
+{
+    SettingsChecks.Run();
+    return;
+}
+
+if (args is ["history"])
+{
+    HistoryChecks.Run();
+    return;
+}
+
+if (args is ["history-live"])
+{
+    await HistoryChecks.RunLiveAsync();
+    return;
+}
+
+if (args is ["tray"])
+{
+    LocalAlertChecks.CheckTray();
+    return;
+}
+
 if (args is ["jma-areas"] or ["jma-areas", _] or ["jma-flash", _])
 {
     await JmaAreaChecks.RunAsync(args.ElementAtOrDefault(1), args[0] == "jma-flash");

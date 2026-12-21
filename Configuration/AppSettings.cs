@@ -1,7 +1,9 @@
 using Avalonia.Media;
+using System.Globalization;
 using Tomlyn;
 using Tomlyn.Model;
 using QuakeO.Models;
+using QuakeO.Services;
 
 namespace QuakeO.Configuration;
 
@@ -9,7 +11,11 @@ internal enum StationStyle { Mix, Nied, Srev }
 
 public sealed class AppSettings
 {
+    internal string BaseDirectory { get; private init; } = AppContext.BaseDirectory;
+    internal string ConfigPath { get; private init; } = Path.Combine(AppContext.BaseDirectory, "config.toml");
+    internal TomlTable? Source { get; private init; }
     public bool Fullscreen { get; private init; } = true;
+    internal IReadOnlySet<EarthquakeSound> MutedSounds { get; private init; } = new HashSet<EarthquakeSound>();
     internal LocationSettings? Location { get; private init; }
     public string GeoJsonDirectory { get; private init; } = "Data";
     public string TileCacheDirectory { get; private init; } = string.Empty;
@@ -36,6 +42,8 @@ public sealed class AppSettings
     public bool ShowFps { get; private init; }
     public int TsunamiMaxRows { get; private init; } = 12;
     public double TsunamiPageSeconds { get; private init; } = 5;
+    public int HistorySlideInMs { get; private init; } = 200;
+    public int HistorySlideOutMs { get; private init; } = 200;
     public bool ShowJmaSource { get; private init; } = true;
     public bool ShowCencSource { get; private init; } = true;
     public bool PopupOnEarthquakeWarning { get; private init; } = true;
@@ -87,14 +95,35 @@ public sealed class AppSettings
     public static AppSettings Load(string baseDirectory)
     {
         var path = Path.Combine(baseDirectory, "config.toml");
+#if DEBUG
+        var marker = Path.Combine(baseDirectory, "QuakeO.dev");
+        if (File.Exists(marker))
+        {
+            var project = File.ReadAllText(marker).Trim();
+            if (Path.IsPathFullyQualified(project) && File.Exists(Path.Combine(project, "QuakeO.csproj")))
+            {
+                path = Path.Combine(project, "config.local.toml");
+                var template = Path.Combine(project, "config.toml");
+                if (!File.Exists(path) && File.Exists(template))
+                    File.Copy(template, path);
+            }
+        }
+#endif
         if (!File.Exists(path))
         {
             File.WriteAllText(path, DefaultToml);
         }
 
-        var root = TomlSerializer.Deserialize<TomlTable>(File.ReadAllText(path))
-            ?? throw new InvalidDataException($"Invalid TOML configuration: {path}");
+        return FromTable(baseDirectory, ReadTable(File.ReadAllText(path)), path);
+    }
+
+    internal static TomlTable ReadTable(string text) => TomlSerializer.Deserialize<TomlTable>(text)
+        ?? throw new InvalidDataException("配置文件不是有效的 TOML");
+
+    internal static AppSettings FromTable(string baseDirectory, TomlTable root, string configPath)
+    {
         var app = Section(root, "app");
+        var sounds = Section(root, "sounds");
         var map = Section(root, "map");
         var colors = Section(root, "colors");
         var wave = Section(root, "wave");
@@ -163,7 +192,12 @@ public sealed class AppSettings
 
         return new AppSettings
         {
+            BaseDirectory = baseDirectory,
+            ConfigPath = configPath,
+            Source = root,
             Fullscreen = GetBool(app, "fullscreen", true),
+            MutedSounds = Enum.GetValues<EarthquakeSound>().Where(sound =>
+                !GetBool(sounds, Path.GetFileNameWithoutExtension(EarthquakeAudioService.GetFileName(sound)), true)).ToHashSet(),
             Location = LocationSettings.Parse(Section(root, "location")),
             GeoJsonDirectory = geoJsonDirectory,
             TileCacheDirectory = tileCacheDirectory,
@@ -190,6 +224,8 @@ public sealed class AppSettings
             ShowFps = GetBool(display, "show_fps", false),
             TsunamiMaxRows = Math.Max(2, GetInteger(display, "tsunami_max_rows", 12) ?? 12),
             TsunamiPageSeconds = GetDuration(display, "tsunami_page_seconds", 5),
+            HistorySlideInMs = GetMilliseconds(display, "history_slide_in_ms", 200),
+            HistorySlideOutMs = GetMilliseconds(display, "history_slide_out_ms", 200),
             ShowJmaSource = GetBool(display, "show_jma_source", true),
             ShowCencSource = GetBool(display, "show_cenc_source", true),
             PopupOnEarthquakeWarning = GetBool(alerts, "popup_on_earthquake_warning", true),
@@ -368,6 +404,19 @@ public sealed class AppSettings
     private static Color GetColor(TomlTable table, string key, string fallback)
         => Color.Parse(GetString(table, key, fallback));
 
+    internal static (int? Band, string? Label) ParseChinaIntensity(string? value)
+    {
+        value = value?.Trim();
+        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) &&
+            number is >= 0 and <= 12)
+            return ((int)Math.Round(number, MidpointRounding.AwayFromZero), number.ToString("0.#", CultureInfo.InvariantCulture));
+
+        for (var i = 1; i <= 12; i++)
+            if (value == GetRomanIntensityLabel(i))
+                return (i, value);
+        return (null, null);
+    }
+
     public static string GetRomanIntensityLabel(int intensity)
         => intensity switch
         {
@@ -386,9 +435,25 @@ public sealed class AppSettings
             _ => "?"
         };
 
-    private const string DefaultToml = """
+    internal const string DefaultToml = """
         [app]
         fullscreen = true
+
+        [sounds]
+        eew_new = true
+        eew_alert = true
+        eew_update = true
+        eew_final = true
+        eew_cancelled = true
+        eqinfo = true
+        shake_alert = true
+        strong_shake_alert = true
+        countdown = true
+        arrived = true
+        arrived_strong = true
+        tsunami_update = true
+        tsunami_alert = true
+        tsunami_clear = true
 
         [display]
         debug = false
@@ -397,14 +462,17 @@ public sealed class AppSettings
         tsunami_max_rows = 12
         # Seconds per page when the tsunami table spans multiple pages (1-300).
         tsunami_page_seconds = 5.0
+        # Earthquake history slide durations in milliseconds. Set either to 0 for an instant change.
+        history_slide_in_ms = 200
+        history_slide_out_ms = 200
         show_jma_source = true
         show_cenc_source = true
 
         [location]
-        # Uncomment BOTH coordinates to enable the permanent marker and local S-wave alerts.
+        # Enable the marker and local S-wave alerts after setting both coordinates.
+        enabled = false
         # Use map coordinates in decimal degrees. Scale follows the location, not the epicenter.
-        # latitude = 35.6812
-        # longitude = 139.7671
+        # Set latitude and longitude here or pick a point in settings.
         # Both thresholds are inclusive. China intensity (also outside mapped regions) 1-12.
         # Japan/Taiwan shindo 1-4, "5-", "5+", "6-", "6+", 7. Zero predictions are not shown.
         felt_intensity = 2

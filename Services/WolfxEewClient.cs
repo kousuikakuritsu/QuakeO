@@ -14,9 +14,8 @@ internal sealed class WolfxEewClient
     private static readonly TimeSpan ChinaOffset = TimeSpan.FromHours(8);
 
     private readonly Uri _endpoint;
-    private readonly bool _replyToHeartbeat;
-    private readonly TimeSpan _maximumAlertAge;
-    private readonly bool _validateAlertTime;
+    private sealed record ReceiveOptions(bool ReplyToHeartbeat, TimeSpan MaximumAlertAge, bool ValidateAlertTime);
+    private volatile ReceiveOptions _options;
     private readonly ReplayClock _clock;
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private volatile Func<string, Task>? _replaySender;
@@ -29,6 +28,7 @@ internal sealed class WolfxEewClient
     internal Func<string, Task>? ReplaySender => _replaySender;
     private readonly Action<Earthquake> _onEarthquake;
     private readonly Action<EarthquakeInformation> _onEarthquakeInformation;
+    private readonly Action<EarthquakeInformation[]>? _onHistory;
     private readonly Action<string> _onCancellation;
     private readonly Action<string> _onStatus;
     private readonly Action<TsunamiReport>? _onTsunami;
@@ -45,7 +45,8 @@ internal sealed class WolfxEewClient
         Action<EarthquakeInformation> onEarthquakeInformation,
         Action<string> onCancellation,
         Action<string> onStatus,
-        Action<TsunamiReport>? onTsunami = null)
+        Action<TsunamiReport>? onTsunami = null,
+        Action<EarthquakeInformation[]>? onHistory = null)
     {
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             (uri.Scheme != "ws" && uri.Scheme != "wss"))
@@ -54,12 +55,11 @@ internal sealed class WolfxEewClient
         }
 
         _endpoint = uri;
-        _replyToHeartbeat = replyToHeartbeat;
-        _maximumAlertAge = TimeSpan.FromSeconds(maximumAlertAgeSeconds);
-        _validateAlertTime = validateAlertTime;
+        _options = new ReceiveOptions(replyToHeartbeat, TimeSpan.FromSeconds(maximumAlertAgeSeconds), validateAlertTime);
         _clock = clock;
         _onEarthquake = onEarthquake;
         _onEarthquakeInformation = onEarthquakeInformation;
+        _onHistory = onHistory;
         _onCancellation = onCancellation;
         _onStatus = onStatus;
         _onTsunami = onTsunami;
@@ -168,8 +168,11 @@ internal sealed class WolfxEewClient
         queries.Enqueue("query_cenceew");
         if (_onTsunami is not null)
             queries.Enqueue("query_jmatsunami");
-        queries.Enqueue("query_jmaeqlist");
-        queries.Enqueue("query_cenceqlist");
+        if (!_clock.Enabled)
+        {
+            queries.Enqueue("query_jmaeqlist");
+            queries.Enqueue("query_cenceqlist");
+        }
         Task? nextQuery = Task.CompletedTask;
 
         while (socket.State == WebSocketState.Open)
@@ -217,6 +220,9 @@ internal sealed class WolfxEewClient
         }
     }
 
+    internal void UpdateReceiveOptions(bool reply, double ageSeconds, bool validate)
+        => _options = new ReceiveOptions(reply, TimeSpan.FromSeconds(ageSeconds), validate && !_clock.Enabled);
+
     internal async Task ProcessMessage(
         string json,
         ClientWebSocket socket,
@@ -224,13 +230,14 @@ internal sealed class WolfxEewClient
     {
         try
         {
+            var options = _options;
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
                 return;
             if (JmaEewMessageParser.GetString(root, "type") == "heartbeat")
             {
-                if (_replyToHeartbeat)
+                if (options.ReplyToHeartbeat)
                 {
                     await SendTextAsync(socket, "ping", cancellationToken);
                 }
@@ -265,7 +272,7 @@ internal sealed class WolfxEewClient
                     out earthquake,
                     out cancelledEventId,
                     out announcedTime,
-                    requireReportTime: _validateAlertTime)
+                    requireReportTime: options.ValidateAlertTime)
                 : JmaEewMessageParser.TryParse(
                     root,
                     out earthquake,
@@ -284,7 +291,7 @@ internal sealed class WolfxEewClient
             }
             else if (earthquake is not null)
             {
-                if (_validateAlertTime)
+                if (options.ValidateAlertTime)
                 {
                     if (announcedTime is null)
                     {
@@ -295,7 +302,7 @@ internal sealed class WolfxEewClient
                     }
 
                     var age = DateTimeOffset.UtcNow - announcedTime.Value;
-                    if (age > _maximumAlertAge)
+                    if (age > options.MaximumAlertAge)
                     {
                         _onStatus($"忽略过期 {(isCenc ? "CENC" : "JMA")} 预警缓存（{age.TotalSeconds:F0} 秒）");
                         return;
@@ -335,14 +342,12 @@ internal sealed class WolfxEewClient
             // Keep the newest stage when a snapshot includes both the flash and detail.
             if (information is not null && seen.Add(information.EventId))
             {
-                entries.Add(new InformationEntry(index, information, value.GetRawText()));
+                entries.Add(new InformationEntry(information, value.GetRawText()));
             }
         }
 
         var isInitialSnapshot = !state.Initialized;
-        List<InformationEntry> changedEntries = isInitialSnapshot
-            ? []
-            : entries.Where(entry =>
+        var changedEntries = entries.Where(entry =>
                 !state.Fingerprints.TryGetValue(entry.Information.EventId, out var fingerprint) ||
                 fingerprint != entry.Fingerprint).ToList();
 
@@ -353,12 +358,14 @@ internal sealed class WolfxEewClient
         }
 
         state.Initialized = true;
-        var selectedEntry = isInitialSnapshot
-            ? entries.FirstOrDefault()
-            : changedEntries.OrderBy(entry => entry.Index).FirstOrDefault();
+        // History includes the entire first snapshot, even when it's too old
+        // to trigger a sound, camera change or replay clock update.
+        if (changedEntries.Count > 0)
+            _onHistory?.Invoke(changedEntries.Select(entry => entry.Information).ToArray());
+        var selectedEntry = changedEntries.FirstOrDefault();
         if (selectedEntry is null ||
             isInitialSnapshot && !_clock.Enabled &&
-            _clock.GetUtcNow() - selectedEntry.Information.PublishedAtUtc > _maximumAlertAge)
+            _clock.GetUtcNow() - selectedEntry.Information.PublishedAtUtc > _options.MaximumAlertAge)
         {
             return;
         }
@@ -502,7 +509,6 @@ internal sealed class WolfxEewClient
     }
 
     private sealed record InformationEntry(
-        int Index,
         EarthquakeInformation Information,
         string Fingerprint);
 

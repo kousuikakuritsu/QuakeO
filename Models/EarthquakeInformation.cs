@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace QuakeO.Models;
 
 public sealed record EarthquakeInformation(
@@ -23,7 +25,27 @@ public sealed record EarthquakeInformation(
         _ => null
     };
     internal bool IsJmaFlash => JmaObservationTitle == FlashTitle;
-    internal bool IsJmaIntensityReport => JmaObservationTitle is not null;
+    internal bool IsJmaIntensityReport => JmaObservationTitle is not null ||
+                                          (Source == EarthquakeSource.Jma && Observations is { Count: > 0 });
 
     internal IReadOnlyDictionary<string, byte>? Observations { get; init; }
+
+    internal Earthquake? CreateIntensityEstimate()
+    {
+        if (IsJmaFlash || !double.IsFinite(Latitude) || !double.IsFinite(Longitude))
+            return null;
+
+        var magnitude = Magnitude.AsSpan().Trim().TrimStart('M').TrimStart('Ｍ');
+        var depth = Depth.AsSpan().Trim();
+        if (depth.EndsWith("km", StringComparison.OrdinalIgnoreCase))
+            depth = depth[..^2];
+        if (!double.TryParse(magnitude, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ||
+            !double.IsFinite(m) || m <= 0 ||
+            !double.TryParse(depth, NumberStyles.Float, CultureInfo.InvariantCulture, out var km) ||
+            !double.IsFinite(km) || km < 0)
+            return null;
+
+        return new Earthquake(Location, m, km, Latitude, Longitude, OriginTimeUtc, Title,
+            EventId: EventId, IsWarning: false, Source: Source);
+    }
 }

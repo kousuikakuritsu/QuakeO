@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="QuakeO.Views.TsunamiCard">
   <Viewbox x:Name="Table" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Top" StretchDirection="DownOnly">
-    <StackPanel Width="480" Background="Transparent">
+    <StackPanel x:Name="TableBody" Width="480" Background="Transparent">
       <Grid x:Name="JapanClock" Height="48" ColumnDefinitions="Auto,Auto,Auto,*,Auto" IsVisible="False">
         <Grid.Effect>
           <DropShadowEffect BlurRadius="4" OffsetX="0" OffsetY="1" Color="Black" Opacity="1" />

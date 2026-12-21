@@ -40,6 +40,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
     private readonly object _sync = new();
     private readonly HashSet<Task> _activePlaybacks = [];
     private bool _disposed;
+    internal IReadOnlySet<EarthquakeSound> Muted { get; set; } = new HashSet<EarthquakeSound>();
 
     public EarthquakeAudioService(string sfxDirectory, Action<string> onError)
     {
@@ -64,7 +65,9 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
                 return;
             }
 
-            var requestedSounds = sounds.ToArray();
+            var requestedSounds = sounds.Where(sound => !Muted.Contains(sound)).ToArray();
+            if (requestedSounds.Length == 0)
+                return;
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             {
                 foreach (var sound in requestedSounds)
@@ -192,7 +195,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
         }
     }
 
-    private static string GetFileName(EarthquakeSound sound)
+    internal static string GetFileName(EarthquakeSound sound)
         => sound switch
         {
             EarthquakeSound.New => "eew_new.wav",

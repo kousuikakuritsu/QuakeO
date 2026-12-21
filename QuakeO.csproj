@@ -12,6 +12,7 @@
     <ItemGroup>
         <PackageReference Include="Avalonia" Version="12.2.2" />
         <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.2" />
         <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
         <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
         <PackageReference Include="NAudio" Version="3.4.0" />
@@ -33,9 +34,8 @@
     <ItemGroup>
         <AvaloniaResource Include="QuakeO.png" />
         <EmbeddedResource Include="Data/travel-times.bin" LogicalName="QuakeO.TravelTimes" />
-        <None Update="config.toml">
-          <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-        </None>
+        <None Update="config.toml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+        <None Remove="config.local.toml;config.local.toml.*.tmp" />
         <None Update="Data/**/*.geojson" CopyToOutputDirectory="PreserveNewest" />
         <None Update="Data/**/*.json" CopyToOutputDirectory="PreserveNewest" />
         <None Update="SFX/**/*.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -47,4 +47,9 @@
         <InternalsVisibleTo Include="QuakeO.Replay" />
     </ItemGroup>
 
+    <!-- Only the local Debug output knows where the editable project configuration lives. -->
+    <Target Name="WriteDevelopmentDirectory" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+        <WriteLinesToFile File="$(TargetDir)QuakeO.dev" Lines="$(MSBuildProjectDirectory)"
+                          Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+    </Target>
 </Project>

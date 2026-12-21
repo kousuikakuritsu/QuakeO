@@ -11,6 +11,9 @@
         WindowDecorations="None">
   <Grid>
     <local:MapCanvas x:Name="Map" />
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="16" ClipToBounds="True">
+      <views:EarthquakeHistory x:Name="History" Grid.Column="1" />
+    </Grid>
     <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="16" RowSpacing="10" Margin="32">
       <Viewbox x:Name="EarthquakePanel" IsVisible="False" StretchDirection="DownOnly"
                HorizontalAlignment="Left" VerticalAlignment="Top">
@@ -19,22 +22,19 @@
       <Viewbox Grid.Row="1" IsVisible="{Binding #EarthquakePanel.IsVisible}"
                HorizontalAlignment="Left" VerticalAlignment="Bottom"
                IsHitTestVisible="False" StretchDirection="DownOnly">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <Border x:Name="LegendPanel" Width="110" CornerRadius="10" Padding="4,3,4,6"
-                  BorderBrush="#60494949" BorderThickness="1" BoxShadow="inset 0 0 10 0 #554D4D4D"
-                  Background="#801E1E1E" TextElement.Foreground="White" TextElement.FontWeight="SemiBold">
-            <StackPanel>
-              <Grid ColumnDefinitions="*,18,*" Height="25">
-                <TextBlock Text="烈度" FontSize="17" HorizontalAlignment="Center" />
-                <TextBlock Grid.Column="2" Text="震度" FontSize="17" HorizontalAlignment="Center" />
-              </Grid>
-              <StackPanel x:Name="IntensityLegend" TextElement.FontSize="18" />
-              <TextBlock x:Name="ObservationStatus" IsVisible="False" FontSize="14"
-                         HorizontalAlignment="Center" Margin="0,3,0,0" />
-            </StackPanel>
-          </Border>
-          <views:LocalAlertCard x:Name="LocalCard" VerticalAlignment="Bottom" />
-        </StackPanel>
+        <Border x:Name="LegendPanel" Width="110" CornerRadius="10" Padding="4,3,4,6"
+                BorderBrush="#60494949" BorderThickness="1" BoxShadow="inset 0 0 10 0 #554D4D4D"
+                Background="#801E1E1E" TextElement.Foreground="White" TextElement.FontWeight="SemiBold">
+          <StackPanel>
+            <Grid ColumnDefinitions="*,18,*" Height="25">
+              <TextBlock Text="烈度" FontSize="17" HorizontalAlignment="Center" />
+              <TextBlock Grid.Column="2" Text="震度" FontSize="17" HorizontalAlignment="Center" />
+            </Grid>
+            <StackPanel x:Name="IntensityLegend" TextElement.FontSize="18" />
+            <TextBlock x:Name="ObservationStatus" IsVisible="False" FontSize="14"
+                       HorizontalAlignment="Center" Margin="0,3,0,0" />
+          </StackPanel>
+        </Border>
       </Viewbox>
       <StackPanel Grid.Row="2" Grid.ColumnSpan="2" x:Name="ClockRow" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                   Orientation="Horizontal" Spacing="12" IsHitTestVisible="False"
@@ -60,13 +60,23 @@
           <TextBlock x:Name="DebugStatusText" Foreground="#A9C0CC" FontSize="12" />
         </StackPanel>
       </Border>
-      <Grid Grid.Column="1" Grid.RowSpan="2" RowDefinitions="Auto,*">
+      <Grid Grid.Column="1" Grid.RowSpan="3" RowDefinitions="Auto,*,Auto">
         <TextBlock x:Name="FpsText" IsVisible="False" Text="-- FPS" Margin="0,0,0,8"
                    HorizontalAlignment="Right" IsHitTestVisible="False"
                    FontSize="16" FontWeight="Bold" Foreground="White" />
         <views:TsunamiCard Grid.Row="1" x:Name="TsunamiPanel" />
+        <Viewbox Grid.Row="2" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                 MaxWidth="180" MaxHeight="220" Margin="0,10,0,0"
+                 IsHitTestVisible="False" IsVisible="{Binding #LocalCard.IsVisible}">
+          <views:LocalAlertCard x:Name="LocalCard" />
+        </Viewbox>
       </Grid>
     </Grid>
+    <Border x:Name="PickHint" IsVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center"
+            Margin="0,18,0,0" IsHitTestVisible="False" Background="#F0122635" BorderBrush="#74DDE4"
+            BorderThickness="1" Padding="16,10" CornerRadius="8">
+      <TextBlock x:Name="PickHintText" Foreground="#E4FAFF" FontSize="16" FontWeight="SemiBold" />
+    </Border>
     <Border x:Name="ConnectionNotice" IsVisible="False" MaxWidth="476" Margin="24"
             HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
             Background="#F514222C" BorderBrush="#AD8846" BorderThickness="1" CornerRadius="12"
@@ -80,7 +90,7 @@
                    Text="暂时无法接收 Wolfx 推送，正在自动重连。" />
         <Border Height="1" Background="#405968" Margin="0,3" />
         <TextBlock Text="1. 检查网络连接，确认推送服务已启动。" TextWrapping="Wrap" Foreground="#D6E0E5" />
-        <TextBlock Text="2. 核对 config.toml 中 [wolfx] 的 websocket_url，确认地址、端口和路径正确。" TextWrapping="Wrap" Foreground="#D6E0E5" />
+        <TextBlock Text="2. 核对当前配置文件中 [wolfx] 的 websocket_url，确认地址、端口和路径正确。" TextWrapping="Wrap" Foreground="#D6E0E5" />
         <TextBlock Text="3. 检查代理和防火墙是否允许连接该服务。" TextWrapping="Wrap" Foreground="#D6E0E5" />
         <TextBlock x:Name="ConnectionDetail" IsVisible="False" TextWrapping="Wrap" FontSize="12" Foreground="#A9C0CC" />
       </StackPanel>

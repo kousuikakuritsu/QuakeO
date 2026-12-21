@@ -10,6 +10,10 @@ internal sealed record LocationSettings(double Latitude, double Longitude,
 {
     public static LocationSettings? Parse(TomlTable table)
     {
+        // Older files enable local alerts by supplying both coordinates.
+        if (table.TryGetValue("enabled", out var enabled) && enabled is false)
+            return null;
+
         double Number(string key) => table.TryGetValue(key, out var value) && value is long or double
             ? Convert.ToDouble(value, CultureInfo.InvariantCulture) : double.NaN;
 

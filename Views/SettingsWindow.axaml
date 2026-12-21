@@ -1,0 +1,73 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="QuakeO.Views.SettingsWindow"
+        Title="QuakeO 设置" Width="900" Height="680" MinWidth="730" MinHeight="480"
+        WindowStartupLocation="CenterOwner" Background="#0D1824" Foreground="#EFF6FF">
+  <Window.Styles>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="#A7BBCC" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Background" Value="#0D1824" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="15,10" />
+      <Setter Property="Margin" Value="0,2" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+  </Window.Styles>
+  <Grid ColumnDefinitions="206,*" RowDefinitions="*,Auto" Background="#0D1824">
+    <Border Background="#132233" BorderBrush="#26394A" BorderThickness="0,0,1,0" Padding="14,22,14,12">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <StackPanel Margin="10,0,0,20" Spacing="3">
+          <TextBlock Text="QuakeO" FontSize="14" Foreground="#75D9E9" FontWeight="SemiBold" />
+          <TextBlock Text="设置" FontSize="26" FontWeight="Bold" />
+        </StackPanel>
+        <TextBox Grid.Row="1" x:Name="Search" PlaceholderText="搜索设置或配置键" Margin="0,0,0,14" />
+        <ListBox Grid.Row="2" x:Name="Categories" Background="Transparent">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+        </ListBox>
+      </Grid>
+    </Border>
+    <Grid Grid.Column="1" RowDefinitions="Auto,*" Margin="24,23,12,12">
+      <StackPanel Margin="2,0,10,16" Spacing="5">
+        <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold" />
+        <TextBlock x:Name="Description" Classes="muted" TextWrapping="Wrap" />
+        <Border x:Name="AdvancedWarning" IsVisible="False" Margin="0,6,0,0" Background="#382D20"
+                BorderBrush="#866039" BorderThickness="1" CornerRadius="7" Padding="12,9">
+          <StackPanel Spacing="8">
+            <TextBlock Foreground="#FFCF87" TextWrapping="Wrap" FontSize="13"
+                       Text="请谨慎修改高级设置。错误的参数可能导致漏报、接收过期预警、估算偏差或地图加载失败。建议先备份当前配置文件。" />
+            <Button x:Name="ConfirmRisk" Content="我已了解风险，启用高级设置" Background="#FFCB72"
+                    Foreground="#172331" FontWeight="SemiBold" Padding="14,7" />
+          </StackPanel>
+        </Border>
+        <Button x:Name="PickLocation" IsVisible="False" Content="从地图选择所在地" Padding="14,8"
+                Margin="0,6,0,0" Background="#74DDE4" Foreground="#102534" FontWeight="SemiBold" />
+      </StackPanel>
+      <ScrollViewer Grid.Row="1" x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="Rows" Spacing="5" Margin="0,0,12,10" />
+      </ScrollViewer>
+    </Grid>
+    <Border Grid.Row="1" Grid.ColumnSpan="2" BorderThickness="0,1,0,0" BorderBrush="#31465A"
+            Background="#112030" Padding="22,14">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <StackPanel Spacing="4" VerticalAlignment="Center">
+          <TextBlock x:Name="Status" Foreground="#73E1C2" TextWrapping="Wrap" />
+          <TextBlock x:Name="FileLocation" Classes="muted" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <Button Grid.Column="1" x:Name="Restart" IsVisible="False" Background="#FFCB72"
+                Foreground="#172331" FontWeight="SemiBold" Padding="17,9" VerticalAlignment="Center" />
+        <Button Grid.Column="2" x:Name="Done" Content="完成" Padding="22,9" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

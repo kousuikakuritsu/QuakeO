@@ -36,6 +36,14 @@ public partial class LocalAlertCard : UserControl
         _fill.RenderTransform = _remaining;
     }
 
+    internal void RefreshColors(AppSettings settings)
+    {
+        if (_shown is not { } local)
+            return;
+        SetBadge(settings, local);
+        _fill.Background = new SolidColorBrush(local.Strong ? settings.SWaveWarning : settings.SWave);
+    }
+
     internal void Update(AppSettings settings, LocalForecast? forecast, DateTimeOffset now)
     {
         if (forecast is not { } local)
@@ -49,9 +57,8 @@ public partial class LocalAlertCard : UserControl
 
         if (_shown != local)
         {
-            SetBadge(settings, local);
-            _fill.Background = new SolidColorBrush(local.Strong ? settings.SWaveWarning : settings.SWave);
             _shown = local;
+            RefreshColors(settings);
             IsVisible = true;
         }
 

@@ -24,7 +24,7 @@ public sealed class IntensityRegionLayer
     private const double InterfaceRuptureAreaMagnitudeSlope = 0.952;
     private const int MaximumCachedEpicenters = 8;
 
-    private readonly AppSettings _settings;
+    private AppSettings _settings;
     private readonly ProjectedRegion[] _regions;
     private readonly SolidColorBrush[] _intensityBrushes;
     private readonly IntensityRegionScale _scale;
@@ -71,6 +71,18 @@ public sealed class IntensityRegionLayer
     }
 
     public string ForecastSummary { get; private set; }
+    internal void ApplySettings(AppSettings settings, bool recalibrate)
+    {
+        _settings = settings;
+        for (var i = 0; i < _intensityBrushes.Length; i++)
+            _intensityBrushes[i].Color = GetOverlayColor(i + 1);
+        if (!recalibrate)
+            return;
+        // Distances and projected geometry are independent of the attenuation model.
+        _activeForecasts = [];
+        _recentForecasts.Clear();
+    }
+
     internal object RenderIdentity => _renderBands;
     internal int BandCount => _renderBands.Length;
     internal IntensityRegionScale Scale => _scale;

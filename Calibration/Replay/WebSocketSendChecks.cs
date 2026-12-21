@@ -10,7 +10,7 @@ internal static class WebSocketSendChecks
 {
     public static async Task RunAsync()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var token = timeout.Token;
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -57,8 +57,19 @@ internal static class WebSocketSendChecks
             var startup = new[] { await received.Reader.ReadAsync(token), await received.Reader.ReadAsync(token) };
             if (!client.IsConnected || !startup.Contains("ping") || !startup.Contains("query_jmaeew") || replay != (client.ReplaySender != null))
                 throw new Exception("Unexpected mode, heartbeat or query.");
+            if (await received.Reader.ReadAsync(token) != "query_cenceew")
+                throw new Exception("Missing CENC EEW query.");
+            if (!replay)
+            {
+                if (await received.Reader.ReadAsync(token) != "query_jmaeqlist" ||
+                    await received.Reader.ReadAsync(token) != "query_cenceqlist")
+                    throw new Exception("Missing live history queries.");
+            }
             if (replay)
             {
+                await Task.Delay(2800, token);
+                if (received.Reader.TryRead(out var query))
+                    throw new Exception($"Unexpected replay query: {query}");
                 var send = client.ReplaySender!;
                 const string command = "  {\"命令\":\"回放\"}  ";
                 await send(command);

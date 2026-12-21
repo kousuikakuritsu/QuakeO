@@ -7,6 +7,7 @@ using QuakeO.Maps;
 using QuakeO.Models;
 using QuakeO.Services;
 using QuakeO.Views;
+using SkiaSharp;
 
 internal static class JmaAreaChecks
 {
@@ -105,7 +106,8 @@ internal static class JmaAreaChecks
 
     private sealed class FlashTime : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.Parse("2026-12-21T06:55:50Z");
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.Parse("2026-12-21T06:55:50Z");
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private static async Task CheckFlashFeed()
@@ -197,6 +199,56 @@ internal static class JmaAreaChecks
         map.TransitionToEarthquakeInformation(info with { Title = "震源に関する情報" }, 0);
         if (map.ShowObservations(info, bands))
             throw new InvalidDataException("Accepted observations after bulletin changed.");
+        var clock = new FlashTime();
+        map.EventClock = clock;
+        void CheckRing(int milliseconds, int expectedEdges, int? chinaIntensity = null)
+        {
+            clock.Now = DateTimeOffset.UnixEpoch.AddMilliseconds(milliseconds);
+            using (var context = target.CreateDrawingContext())
+                map.Render(context);
+            using var stream = new MemoryStream();
+            target.Save(stream, PngBitmapEncoderOptions.Default);
+            using var image = SKBitmap.Decode(stream.ToArray());
+            var color = chinaIntensity is int level ? settings.GetChinaIntensityColor(level) : settings.GetIntensityColor(3);
+            var ink = new SKColor(color.R, color.G, color.B);
+            // Only the two outlines should have gaps, never the color between them.
+            static bool IsOutline(SKColor pixel) => pixel is { Red: > 205, Green: > 220, Blue: > 230 };
+            for (var i = 0; i < 16; i++)
+            {
+                var angle = Math.Tau * (i + 0.6) / 16;
+                SKColor At(double radius) => image.GetPixel((int)(image.Width / 2 + radius * Math.Cos(angle)),
+                    (int)(image.Height / 2 + radius * Math.Sin(angle)));
+                var edge = expectedEdges == 16 || (expectedEdges == 8 && i % 2 == 0);
+                if ((At(16.5) == ink) != (expectedEdges > 0) ||
+                    IsOutline(At(13.5)) != edge || IsOutline(At(19.5)) != edge)
+                    throw new InvalidDataException($"Epicenter at {milliseconds} ms, sample {i}: {At(13.5)}, {At(16.5)}, {At(19.5)}.");
+            }
+        }
+        map.TransitionToEarthquakeInformation(info, 0, fromHistory: true);
+        CheckRing(0, 8);
+        CheckRing(500, 0);
+        CheckRing(1000, 8);
+        var epicenter = map.WorldToScreen(info.Longitude, info.Latitude);
+        var offset = epicenter - new Rect(target.Size).Center;
+        if (!map.ShowingInformationEstimate || Math.Abs(offset.X) > 1 || Math.Abs(offset.Y) > 1 ||
+            map.GetWaveStatus() != "等待地震信息")
+            throw new InvalidDataException("Historical estimate did not center on the epicenter without waves.");
+        if (!map.ShowObservations(info, bands) || map.ShowingInformationEstimate)
+            throw new InvalidDataException("JMA data did not replace the provisional estimate.");
+        CheckRing(1500, 16);
+        CheckRing(2000, 16);
+        var cenc = info with { Source = EarthquakeSource.Cenc, Latitude = 32, Longitude = 102, Magnitude = "5.4" };
+        foreach (var (value, level) in new[] { ("3", 3), ("6", 6), ("VIII", 8), ("9", 9), ("12", 12) })
+        {
+            map.TransitionToEarthquakeInformation(cenc with { MaximumIntensity = value }, 0, fromHistory: true);
+            if (!map.ShowingInformationEstimate)
+                throw new InvalidDataException("CENC regional estimates were disabled.");
+            CheckRing(0, 16, level);
+            CheckRing(500, 16, level);
+        }
+        map.TransitionToIdleView(0);
+        if (map.ShowObservations(info, bands) || (info with { Depth = "待定" }).CreateIntensityEstimate() is not null)
+            throw new InvalidDataException("Stale observations or unknown depth produced an overlay.");
     }
 
     private sealed class FakeJma(string detailId = Id, bool direct = false) : HttpMessageHandler

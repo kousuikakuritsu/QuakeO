@@ -3,9 +3,9 @@
              xmlns:views="using:QuakeO.Views"
              x:Class="QuakeO.Views.EarthquakeCard"
              Width="514" Height="258" Foreground="#333333">
-  <Border Background="Black" CornerRadius="10" Padding="2">
-    <Border CornerRadius="8" ClipToBounds="True">
-      <Grid RowDefinitions="50,2,*">
+  <Border x:Name="Frame" Background="Black" CornerRadius="10" Padding="2">
+    <Border x:Name="ContentFrame" CornerRadius="8" ClipToBounds="True">
+      <Grid x:Name="CardLayout" RowDefinitions="50,2,*">
         <Border x:Name="Header" Padding="5,0,6,0">
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
@@ -38,7 +38,7 @@
             </Grid>
           </Border>
           <Border Grid.Column="2" x:Name="DetailsPanel" Padding="5,0,6,0">
-            <Grid RowDefinitions="*,46,54" RowSpacing="3">
+            <Grid x:Name="DetailLayout" RowDefinitions="*,46,54" RowSpacing="3">
               <Grid RowDefinitions="*,Auto">
                 <views:LocationViewbox x:Name="Location" HorizontalAlignment="Left"
                                        VerticalAlignment="Center" Margin="0,2,0,0" />
@@ -51,10 +51,10 @@
               <TextBlock x:Name="FlashNote" Grid.Row="2" Text="震源は調査中です" IsVisible="False"
                          FontSize="28" FontWeight="Medium" VerticalAlignment="Center" />
               <Grid x:Name="SourceDetails" Grid.Row="2" ColumnDefinitions="2*,3*" ColumnSpacing="5">
-                <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                <Viewbox x:Name="MagnitudeBox" HorizontalAlignment="Left" StretchDirection="DownOnly">
                   <TextBlock x:Name="Magnitude" FontSize="38" FontWeight="Medium" />
                 </Viewbox>
-                <Viewbox Grid.Column="1" HorizontalAlignment="Right" StretchDirection="DownOnly">
+                <Viewbox x:Name="DepthBox" Grid.Column="1" HorizontalAlignment="Right" StretchDirection="DownOnly">
                   <TextBlock x:Name="Depth" FontSize="38" FontWeight="Medium" />
                 </Viewbox>
               </Grid>

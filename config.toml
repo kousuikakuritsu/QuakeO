@@ -1,5 +1,21 @@
 [app]
-fullscreen = true
+fullscreen = false
+
+[sounds]
+eew_new = true
+eew_alert = true
+eew_update = true
+eew_final = true
+eew_cancelled = true
+eqinfo = true
+shake_alert = true
+strong_shake_alert = true
+countdown = true
+arrived = true
+arrived_strong = true
+tsunami_update = true
+tsunami_alert = true
+tsunami_clear = true
 
 [display]
 debug = false
@@ -8,22 +24,25 @@ show_fps = false
 tsunami_max_rows = 12
 # Seconds per page when the tsunami table spans multiple pages (1-300).
 tsunami_page_seconds = 5.0
+# Earthquake history slide durations in milliseconds. Set either to 0 for an instant change.
+history_slide_in_ms = 200
+history_slide_out_ms = 200
 show_jma_source = true
 show_cenc_source = true
 
 [location]
-# Uncomment BOTH coordinates to enable the permanent marker and local S-wave alerts.
+# Enable the marker and local S-wave alerts after setting both coordinates.
+enabled = false
 # Use map coordinates in decimal degrees. Scale follows the location, not the epicenter.
-# latitude = 35.6812
-# longitude = 139.7671
+# Set latitude and longitude here or pick a point in settings.
 # Both thresholds are inclusive. China intensity (also outside mapped regions) 1-12.
 # Japan/Taiwan shindo 1-4, "5-", "5+", "6-", "6+", 7. Zero predictions are not shown.
 felt_intensity = 2
 strong_intensity = 5
-felt_shindo = 1
+felt_shindo = 2
 strong_shindo = 4
 # Keep the epicenter and location clear of panels when local shaking reaches the strong threshold.
-fit_strong_alert = false
+fit_strong_alert = true
 
 [map]
 geojson_directory = "Data"
@@ -102,7 +121,7 @@ jma_tsunami_enabled = true
 # Show forecast-only coasts and details alongside advisories and warnings.
 show_tsunami_forecast = false
 websocket_url = "wss://ws-api.wolfx.jp/all_eew"
-reply_to_heartbeat = false
+reply_to_heartbeat = true
 # Sync to each bulletin issue time and advance at 1x between pushes. Overrides validate_alert_time.
 replay = false
 # Applies to JMA and CENC WebSocket EEW reports outside replay mode.
@@ -111,7 +130,7 @@ validate_alert_time = true
 max_alert_age_seconds = 300.0
 
 [simulation]
-enabled = true
+enabled = false
 title = "F9 模拟地震预警"
 is_warning = true
 is_final = false
@@ -124,10 +143,10 @@ elapsed_seconds = 0.0
 
 [alerts]
 # Bring the main window forward on new warnings and upgrades. Sounds are independent.
-popup_on_earthquake_warning = true
+popup_on_earthquake_warning = false
 # Independent local tiers from [location]. Felt excludes strong. Pop up on entry or upgrade.
 popup_on_local_felt = false
-popup_on_local_strong = false
+popup_on_local_strong = true
 popup_on_tsunami_warning = true
 focus_seconds = 5.0
 focus_transition_seconds = 1.0

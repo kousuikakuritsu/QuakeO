@@ -14,6 +14,54 @@ internal static class LocalAlertChecks
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
+    internal static void CheckTray()
+    {
+        AppBuilder.Configure<QuakeO.App>().UsePlatformDetect().SetupWithoutStarting();
+        var settings = Settings("[wolfx]\nenabled = false\n[kyoshin_monitor]\nenabled = false\n[jma_flash]\nenabled = false");
+        foreach (var shortcut in new[] { false, true })
+        {
+            var window = new MainWindow(settings)
+            {
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowState = WindowState.Normal,
+                Opacity = 0
+            };
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            var app = (QuakeO.App)Application.Current!;
+            app.RegisterTray(window);
+            var tray = TrayIcon.GetIcons(app)?.Single();
+            if (tray is not { IsVisible: true, Icon: not null, Menu.Items.Count: 3 } ||
+                (OperatingSystem.IsWindows() && tray.NativeMenuExporter is null))
+                throw new InvalidDataException("Tray icon was not attached to the application.");
+            window.Show();
+            for (var i = 0; i < 2; i++)
+            {
+                window.Close();
+                if (closed || window.IsVisible)
+                    throw new InvalidDataException("Ordinary close did not hide the window.");
+                if (i == 0 || shortcut)
+                    window.RestoreFromTray();
+                if (i == 0 && !window.IsVisible)
+                    throw new InvalidDataException("Tray restore failed.");
+            }
+            if (shortcut)
+                window.RaiseEvent(new Avalonia.Input.KeyEventArgs
+                {
+                    RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                    Key = Avalonia.Input.Key.F4,
+                    KeyModifiers = Avalonia.Input.KeyModifiers.Alt
+                });
+            else
+                window.ExitApplication();
+            if (!closed)
+                throw new InvalidDataException("Tray exit or Alt+F4 left the window alive.");
+            TrayIcon.SetIcons(app, null);
+        }
+        Console.WriteLine("Verified repeated hide/restore, exit while hidden and Alt+F4.");
+    }
+
     public static void Run()
     {
         AppBuilder.Configure<QuakeO.App>().UsePlatformDetect().SetupWithoutStarting();

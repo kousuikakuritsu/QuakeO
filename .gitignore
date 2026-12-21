@@ -16,3 +16,5 @@ __pycache__/
 *.pyc
 *.qmd
 *.disabled
+/config.local.toml
+/config.local.toml.*.tmp

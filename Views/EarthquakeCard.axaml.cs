@@ -19,6 +19,48 @@ public partial class EarthquakeCard : UserControl
 
     public EarthquakeCard() => InitializeComponent();
 
+    // History rows use the same peak glyphs, palette and location fitting at half scale.
+    internal static EarthquakeCard CreateHistoryCard()
+    {
+        var card = new EarthquakeCard { Width = 792, Height = 210 };
+        card.Frame.Padding = new Thickness(4);
+        card.Frame.CornerRadius = new CornerRadius(20);
+        card.ContentFrame.CornerRadius = new CornerRadius(16);
+        card.Header.IsVisible = false;
+        card.CardLayout.RowDefinitions = new RowDefinitions("0,0,*");
+        card.DetailLayout.RowDefinitions = new RowDefinitions("*,48,0");
+        card.DetailLayout.ColumnDefinitions = new ColumnDefinitions("*,172");
+        card.DetailLayout.ColumnSpacing = 6;
+        card.DetailLayout.RowSpacing = 0;
+        card.Location.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+        card.Origin.FontSize = 40;
+        Grid.SetRow(card.SourceDetails, 0);
+        Grid.SetColumn(card.SourceDetails, 1);
+        card.SourceDetails.ColumnDefinitions = new ColumnDefinitions("*");
+        card.SourceDetails.RowDefinitions = new RowDefinitions("*,46");
+        Grid.SetColumn(card.DepthBox, 0);
+        Grid.SetRow(card.DepthBox, 1);
+        card.MagnitudeBox.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
+        card.MagnitudeBox.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
+        card.Magnitude.FontSize = 76;
+        card.Depth.FontSize = 40;
+        return card;
+    }
+
+    internal void ShowHistory(AppSettings settings, EarthquakeInformation info)
+    {
+        ShowInformation(settings, info);
+        Note.IsVisible = false;
+        FlashNote.IsVisible = false;
+        if (info.IsJmaFlash)
+        {
+            Location.SetLocation("震度速報", FontFamily);
+            SourceDetails.IsVisible = true;
+            Magnitude.Text = "";
+            Depth.Text = "調査中";
+        }
+    }
+
     internal void ShowAlert(AppSettings settings, Earthquake quake, (IntensityRegionScale Scale, int Band)? simulation)
     {
         var jp = quake.Source == EarthquakeSource.Jma;
@@ -103,21 +145,8 @@ public partial class EarthquakeCard : UserControl
 
     private void SetChinaPeak(AppSettings settings, string? value, string label)
     {
-        value = value?.Trim();
-        int? band = null;
-        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) &&
-            number is >= 0 and <= 12)
-        {
-            band = (int)Math.Round(number, MidpointRounding.AwayFromZero);
-            value = number.ToString("0.#", CultureInfo.InvariantCulture);
-        }
-        else
-        {
-            for (var i = 1; i <= 12; i++)
-                if (value == AppSettings.GetRomanIntensityLabel(i))
-                    band = i;
-        }
-        SetPeak(settings, false, band, value, label);
+        var (band, display) = AppSettings.ParseChinaIntensity(value);
+        SetPeak(settings, false, band, display, label);
     }
 
     private void SetPeak(AppSettings settings, bool shindo, int? band, string? raw, string label)
