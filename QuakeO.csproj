@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net11.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+        <AvaloniaNameGeneratorIsEnabled>true</AvaloniaNameGeneratorIsEnabled>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Avalonia" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+        <PackageReference Include="NAudio" Version="3.4.0" />
+        <PackageReference Include="SkiaSharp" Version="4.159.0" />
+        <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
+        <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
+        <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.159.0" />
+        <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
+        <PackageReference Include="HarfBuzzSharp" Version="15.0.0.100" />
+        <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0.100" />
+        <PackageReference Include="HarfBuzzSharp.NativeAssets.macOS" Version="15.0.0.100" />
+        <PackageReference Include="HarfBuzzSharp.NativeAssets.WebAssembly" Version="15.0.0.100" />
+        <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" Version="15.0.0.100" />
+        <PackageReference Include="System.Numerics.Tensors" Version="11.0.1" />
+        <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
+        <PackageReference Include="Tomlyn" Version="2.11.2" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <AvaloniaResource Include="QuakeO.png" />
+        <EmbeddedResource Include="Data/travel-times.bin" LogicalName="QuakeO.TravelTimes" />
+        <None Update="config.toml">
+          <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </None>
+        <None Update="Data/**/*.geojson" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="Data/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="SFX/**/*.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Remove="_code_reference/**/*.cs" />
+        <Compile Remove="Calibration/**/*.cs" />
+        <InternalsVisibleTo Include="QuakeO.Replay" />
+    </ItemGroup>
+
+</Project>

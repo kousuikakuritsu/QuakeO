@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="QuakeO.Views.LocalAlertCard"
+             Width="144" Height="176" IsVisible="False" IsHitTestVisible="False">
+  <Grid RowDefinitions="26,*,144">
+    <Border Background="#DF101821" BorderBrush="Black" BorderThickness="1">
+      <Grid ClipToBounds="True">
+        <Border x:Name="Remaining" RenderTransformOrigin="0%,50%" />
+        <TextBlock x:Name="Countdown" TextAlignment="Center" VerticalAlignment="Center"
+                   Foreground="White" FontWeight="Bold" FontSize="16">
+          <TextBlock.Effect>
+            <DropShadowEffect BlurRadius="3" OffsetX="0" OffsetY="1" Color="Black" Opacity="1" />
+          </TextBlock.Effect>
+        </TextBlock>
+      </Grid>
+    </Border>
+    <Border Grid.Row="2" x:Name="Badge" BorderBrush="Black" BorderThickness="2.5" CornerRadius="38"
+            Padding="5,10,5,4">
+      <Grid RowDefinitions="*,18">
+        <Viewbox Margin="0,2,0,2">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path x:Name="Number" Height="104" Stretch="Fill" />
+            <Grid x:Name="Modifier" Width="32" Height="32" VerticalAlignment="Top">
+              <Border x:Name="Minus" Height="10" />
+              <Border x:Name="Plus" Width="10" />
+            </Grid>
+          </StackPanel>
+        </Viewbox>
+        <Viewbox Grid.Row="1" Margin="8,0" StretchDirection="DownOnly">
+          <TextBlock x:Name="Caption" FontSize="12" FontWeight="SemiBold" />
+        </Viewbox>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

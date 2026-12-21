@@ -1,0 +1,64 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="QuakeO.Views.SimulationDialog"
+        Title="模拟地震预警"
+        Width="480"
+        SizeToContent="Height"
+        MinHeight="570"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        WindowDecorations="Full"
+        Background="#071521">
+  <Grid Margin="24"
+        ColumnDefinitions="130,*"
+        RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+        ColumnSpacing="14"
+        RowSpacing="12">
+    <TextBlock Grid.Row="0" Grid.ColumnSpan="2"
+               Text="输入参数并生成模拟预警"
+               FontSize="20" FontWeight="Bold" Foreground="White"
+               Margin="0,0,0,8" />
+
+    <TextBlock Grid.Row="1" Text="事件名称" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBox x:Name="TitleInput" Grid.Row="1" Grid.Column="1" />
+
+    <TextBlock Grid.Row="2" Text="震级 (M)" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBox x:Name="MagnitudeInput" Grid.Row="2" Grid.Column="1" />
+
+    <TextBlock Grid.Row="3" Text="深度 (km)" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBox x:Name="DepthInput" Grid.Row="3" Grid.Column="1" />
+
+    <TextBlock Grid.Row="4" Text="纬度" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBox x:Name="LatitudeInput" Grid.Row="4" Grid.Column="1" />
+
+    <TextBlock Grid.Row="5" Text="经度" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBox x:Name="LongitudeInput" Grid.Row="5" Grid.Column="1" />
+
+    <Button Grid.Row="6" Grid.ColumnSpan="2"
+            Content="在地图上选取震央"
+            HorizontalAlignment="Left"
+            Click="OnPickMapLocationClick" />
+
+    <TextBlock Grid.Row="7" Text="波前已传播 (秒)" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBox x:Name="ElapsedSecondsInput" Grid.Row="7" Grid.Column="1" />
+
+    <TextBlock Grid.Row="8" Text="序列报数" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBox x:Name="SerialInput" Grid.Row="8" Grid.Column="1" />
+
+    <CheckBox x:Name="IsWarningInput" Grid.Row="9" Grid.ColumnSpan="2"
+              Content="作为警报发布（未勾选时作为预报）"
+              Foreground="#D6E0E5" />
+
+    <CheckBox x:Name="IsFinalInput" Grid.Row="10" Grid.ColumnSpan="2"
+              Content="作为最终报发布"
+              Foreground="#D6E0E5" />
+
+    <StackPanel Grid.Row="11" Grid.ColumnSpan="2" Spacing="12">
+      <TextBlock x:Name="ValidationText" Foreground="#FF8A80" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <Button Content="取消" IsCancel="True" Click="OnCancelClick" />
+        <Button Content="生成预警" IsDefault="True" Click="OnGenerateClick" />
+      </StackPanel>
+    </StackPanel>
+  </Grid>
+</Window>

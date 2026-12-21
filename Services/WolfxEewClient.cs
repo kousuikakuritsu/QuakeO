@@ -1,0 +1,803 @@
+using System.Globalization;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using QuakeO.Models;
+
+namespace QuakeO.Services;
+
+internal sealed class WolfxEewClient
+{
+    private static readonly TimeSpan InitialReconnectDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MaximumReconnectDelay = TimeSpan.FromSeconds(30);
+    private const int MaximumMessageBytes = 1024 * 1024;
+    private static readonly TimeSpan ChinaOffset = TimeSpan.FromHours(8);
+
+    private readonly Uri _endpoint;
+    private readonly bool _replyToHeartbeat;
+    private readonly TimeSpan _maximumAlertAge;
+    private readonly bool _validateAlertTime;
+    private readonly ReplayClock _clock;
+    private readonly SemaphoreSlim _sendGate = new(1, 1);
+    private volatile Func<string, Task>? _replaySender;
+    private volatile bool _connected;
+    // -1 while the initial handshake is pending. Neither that attempt nor a
+    // disconnected session counts as a failed retry.
+    private volatile int _failedReconnects = -1;
+    internal bool IsConnected => _connected;
+    internal int FailedReconnects => _failedReconnects;
+    internal Func<string, Task>? ReplaySender => _replaySender;
+    private readonly Action<Earthquake> _onEarthquake;
+    private readonly Action<EarthquakeInformation> _onEarthquakeInformation;
+    private readonly Action<string> _onCancellation;
+    private readonly Action<string> _onStatus;
+    private readonly Action<TsunamiReport>? _onTsunami;
+    private readonly InformationFeedState _jmaInformationState = new();
+    private readonly InformationFeedState _cencInformationState = new();
+
+    public WolfxEewClient(
+        string endpoint,
+        bool replyToHeartbeat,
+        double maximumAlertAgeSeconds,
+        bool validateAlertTime,
+        ReplayClock clock,
+        Action<Earthquake> onEarthquake,
+        Action<EarthquakeInformation> onEarthquakeInformation,
+        Action<string> onCancellation,
+        Action<string> onStatus,
+        Action<TsunamiReport>? onTsunami = null)
+    {
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != "ws" && uri.Scheme != "wss"))
+        {
+            throw new ArgumentException("Wolfx 地址必须是有效的 ws:// 或 wss:// URI。", nameof(endpoint));
+        }
+
+        _endpoint = uri;
+        _replyToHeartbeat = replyToHeartbeat;
+        _maximumAlertAge = TimeSpan.FromSeconds(maximumAlertAgeSeconds);
+        _validateAlertTime = validateAlertTime;
+        _clock = clock;
+        _onEarthquake = onEarthquake;
+        _onEarthquakeInformation = onEarthquakeInformation;
+        _onCancellation = onCancellation;
+        _onStatus = onStatus;
+        _onTsunami = onTsunami;
+    }
+
+    internal static bool TryParseJmaPayload(
+        JsonElement root,
+        out Earthquake? earthquake,
+        out string? cancelledEventId,
+        out DateTimeOffset? announcedTime)
+        => JmaEewMessageParser.TryParse(root, out earthquake, out cancelledEventId, out announcedTime);
+
+    internal static bool TryParseCencPayload(
+        JsonElement root,
+        out Earthquake? earthquake,
+        out string? cancelledEventId,
+        out DateTimeOffset? announcedTime)
+        => CencEewMessageParser.TryParse(root, out earthquake, out cancelledEventId, out announcedTime);
+
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var reconnectDelay = InitialReconnectDelay;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                using var socket = new ClientWebSocket();
+                socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+                await socket.ConnectAsync(_endpoint, cancellationToken);
+                _connected = true;
+                _failedReconnects = 0;
+                reconnectDelay = InitialReconnectDelay;
+                // Bind the editor to this connection only. Never replay a pending
+                // user command automatically on a replacement connection.
+                if (_clock.Enabled)
+                    _replaySender = text => SendTextAsync(socket, text, cancellationToken);
+                _onStatus($"已连接 {_endpoint}");
+                await ReceiveMessagesAsync(socket, cancellationToken);
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    _onStatus("Wolfx 连接已关闭，准备重连");
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (WebSocketException exception)
+            {
+                _onStatus($"Wolfx WebSocket 错误：{exception.Message}");
+            }
+            catch (IOException exception)
+            {
+                _onStatus($"Wolfx 接收错误：{exception.Message}");
+            }
+            catch (InvalidDataException exception)
+            {
+                _onStatus($"Wolfx 报文错误：{exception.Message}");
+            }
+            finally
+            {
+                if (!_connected && !cancellationToken.IsCancellationRequested)
+                    _failedReconnects++;
+                _connected = false;
+                _replaySender = null;
+            }
+
+            try
+            {
+                await Task.Delay(reconnectDelay, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            reconnectDelay = TimeSpan.FromSeconds(
+                Math.Min(reconnectDelay.TotalSeconds * 2, MaximumReconnectDelay.TotalSeconds));
+        }
+    }
+
+    private async Task SendTextAsync(ClientWebSocket socket, string text, CancellationToken cancellationToken)
+    {
+        // ClientWebSocket supports only one outstanding send, including ping and cache queries.
+        await _sendGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (socket.State != WebSocketState.Open)
+                throw new WebSocketException(WebSocketError.InvalidState);
+            await socket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, cancellationToken);
+        }
+        finally
+        {
+            _sendGate.Release();
+        }
+    }
+
+    private async Task ReceiveMessagesAsync(ClientWebSocket socket, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[8192];
+        using var message = new MemoryStream();
+        // Some relays drop back-to-back cache queries. Space them out without
+        // blocking live pushes or racing heartbeat replies with another sender.
+        var queries = new Queue<string>();
+        queries.Enqueue("query_jmaeew");
+        queries.Enqueue("query_cenceew");
+        if (_onTsunami is not null)
+            queries.Enqueue("query_jmatsunami");
+        queries.Enqueue("query_jmaeqlist");
+        queries.Enqueue("query_cenceqlist");
+        Task? nextQuery = Task.CompletedTask;
+
+        while (socket.State == WebSocketState.Open)
+        {
+            var receive = socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken);
+            while (nextQuery is not null &&
+                   (nextQuery.IsCompleted || await Task.WhenAny(receive, nextQuery) == nextQuery))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await SendTextAsync(socket, queries.Dequeue(), cancellationToken);
+                nextQuery = queries.Count == 0 ? null : Task.Delay(1250, cancellationToken);
+            }
+            var result = await receive;
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                return;
+            }
+
+            if (result.MessageType != WebSocketMessageType.Text)
+            {
+                if (result.EndOfMessage)
+                {
+                    message.SetLength(0);
+                }
+
+                continue;
+            }
+
+            if (message.Length + result.Count > MaximumMessageBytes)
+            {
+                throw new InvalidDataException($"单条报文超过 {MaximumMessageBytes} 字节上限。");
+            }
+
+            message.Write(buffer, 0, result.Count);
+            if (!result.EndOfMessage)
+            {
+                continue;
+            }
+
+            await ProcessMessage(
+                Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length),
+                socket,
+                cancellationToken);
+            message.SetLength(0);
+        }
+    }
+
+    internal async Task ProcessMessage(
+        string json,
+        ClientWebSocket socket,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return;
+            if (JmaEewMessageParser.GetString(root, "type") == "heartbeat")
+            {
+                if (_replyToHeartbeat)
+                {
+                    await SendTextAsync(socket, "ping", cancellationToken);
+                }
+
+                return;
+            }
+
+            var messageType = JmaEewMessageParser.GetString(root, "type");
+            if (messageType == "jma_tsunami")
+            {
+                if (_onTsunami is not null)
+                {
+                    var report = TsunamiReport.Parse(root);
+                    _clock.AcceptTsunami(report.IssuedAt);
+                    _onTsunami(report);
+                }
+                return;
+            }
+            if (messageType is "jma_eqlist" or "cenc_eqlist")
+            {
+                ProcessEarthquakeInformation(root, messageType == "cenc_eqlist");
+                return;
+            }
+
+            Earthquake? earthquake;
+            string? cancelledEventId;
+            DateTimeOffset? announcedTime;
+            var isCenc = CencEewMessageParser.IsMessage(root);
+            var parsed = isCenc
+                ? CencEewMessageParser.TryParse(
+                    root,
+                    out earthquake,
+                    out cancelledEventId,
+                    out announcedTime,
+                    requireReportTime: _validateAlertTime)
+                : JmaEewMessageParser.TryParse(
+                    root,
+                    out earthquake,
+                    out cancelledEventId,
+                    out announcedTime,
+                    _clock);
+            if (!parsed)
+            {
+                return;
+            }
+
+            if (cancelledEventId is not null)
+            {
+                _clock.Accept(announcedTime);
+                _onCancellation(cancelledEventId);
+            }
+            else if (earthquake is not null)
+            {
+                if (_validateAlertTime)
+                {
+                    if (announcedTime is null)
+                    {
+                        _onStatus(isCenc
+                            ? "忽略缺少有效发报时间的 CENC 预警报文"
+                            : "忽略缺少有效时间的 Wolfx 预警报文");
+                        return;
+                    }
+
+                    var age = DateTimeOffset.UtcNow - announcedTime.Value;
+                    if (age > _maximumAlertAge)
+                    {
+                        _onStatus($"忽略过期 {(isCenc ? "CENC" : "JMA")} 预警缓存（{age.TotalSeconds:F0} 秒）");
+                        return;
+                    }
+                }
+
+                if (!_clock.AcceptAlert(earthquake.PublishedAtUtc))
+                {
+                    _onStatus("回放等待带有效发布时间的推送");
+                    return;
+                }
+                _onEarthquake(earthquake);
+            }
+        }
+        catch (JsonException exception)
+        {
+            _onStatus($"Wolfx JSON 解析失败：{exception.Message}");
+        }
+    }
+
+    internal void ProcessEarthquakeInformation(JsonElement root, bool isCenc)
+    {
+        var state = isCenc ? _cencInformationState : _jmaInformationState;
+        var entries = new List<InformationEntry>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 1; index <= 50; index++)
+        {
+            if (!root.TryGetProperty($"No{index}", out var value) ||
+                value.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var information = isCenc
+                ? TryParseCencInformation(value)
+                : TryParseJmaInformation(value);
+            // Keep the newest stage when a snapshot includes both the flash and detail.
+            if (information is not null && seen.Add(information.EventId))
+            {
+                entries.Add(new InformationEntry(index, information, value.GetRawText()));
+            }
+        }
+
+        var isInitialSnapshot = !state.Initialized;
+        List<InformationEntry> changedEntries = isInitialSnapshot
+            ? []
+            : entries.Where(entry =>
+                !state.Fingerprints.TryGetValue(entry.Information.EventId, out var fingerprint) ||
+                fingerprint != entry.Fingerprint).ToList();
+
+        state.Fingerprints.Clear();
+        foreach (var entry in entries)
+        {
+            state.Fingerprints[entry.Information.EventId] = entry.Fingerprint;
+        }
+
+        state.Initialized = true;
+        var selectedEntry = isInitialSnapshot
+            ? entries.FirstOrDefault()
+            : changedEntries.OrderBy(entry => entry.Index).FirstOrDefault();
+        if (selectedEntry is null ||
+            isInitialSnapshot && !_clock.Enabled &&
+            _clock.GetUtcNow() - selectedEntry.Information.PublishedAtUtc > _maximumAlertAge)
+        {
+            return;
+        }
+
+        _clock.Accept(selectedEntry.Information.ReportTimeUtc);
+        _onEarthquakeInformation(selectedEntry.Information);
+    }
+
+    private static EarthquakeInformation? TryParseJmaInformation(JsonElement root)
+    {
+        var eventId = JmaEewMessageParser.GetString(root, "EventID");
+        var title = ValueOrUnknown(JmaEewMessageParser.GetString(root, "Title"), "地震情報");
+        var flash = title == EarthquakeInformation.FlashTitle;
+        var originTime = JmaEewMessageParser.GetJapanTime(root, "time_full") ??
+                         JmaEewMessageParser.GetJapanTime(root, "time");
+        var issued = JmaEewMessageParser.GetJapanTime(root, "AnnouncedTime") ??
+                     JmaEewMessageParser.GetJapanTime(root, "ReportTime");
+        if (string.IsNullOrWhiteSpace(eventId) || originTime is null)
+        {
+            return null;
+        }
+
+        // A flash describes the detection time and areas. It has no hypocenter.
+        double latitude = double.NaN, longitude = double.NaN;
+        if (!flash && !TryGetCoordinates(root, "latitude", "longitude", out latitude, out longitude))
+            return null;
+
+        return new EarthquakeInformation(
+            $"JMA:INFO:{eventId}",
+            title,
+            ValueOrUnknown(JmaEewMessageParser.GetString(root, "location"), "震源地不明"),
+            ValueOrUnknown(JmaEewMessageParser.GetString(root, "magnitude"), "不明"),
+            FormatDepth(JmaEewMessageParser.GetString(root, "depth")),
+            JmaEewMessageParser.GetString(root, "shindo"),
+            JmaEewMessageParser.GetString(root, "info"),
+            latitude,
+            longitude,
+            originTime.Value,
+            flash ? issued ?? originTime.Value : originTime.Value,
+            EarthquakeSource.Jma,
+            issued)
+        {
+            // A replay can carry the original JMA Body even after the public index expires.
+            Observations = root.TryGetProperty("Body", out var body) ? JmaObservations.ParseBody(body, flash) : null
+        };
+    }
+
+    private static EarthquakeInformation? TryParseCencInformation(JsonElement root)
+    {
+        var eventId = JmaEewMessageParser.GetString(root, "EventID");
+        var originTime = CencEewMessageParser.GetChinaTime(root, "time");
+        if (string.IsNullOrWhiteSpace(eventId) ||
+            originTime is null ||
+            !TryGetCoordinates(root, "latitude", "longitude", out var latitude, out var longitude))
+        {
+            return null;
+        }
+
+        var reportTime = CencEewMessageParser.GetChinaTime(root, "ReportTime");
+        var reportType = JmaEewMessageParser.GetString(root, "type") switch
+        {
+            "automatic" => "自动速报",
+            "reviewed" => "正式报告",
+            _ => null
+        };
+        var location = JmaEewMessageParser.GetString(root, "location");
+        if (string.IsNullOrWhiteSpace(location))
+        {
+            location = JmaEewMessageParser.GetString(root, "placeName");
+        }
+
+        return new EarthquakeInformation(
+            $"CENC:INFO:{eventId}",
+            "中国地震台网地震信息",
+            ValueOrUnknown(location, "震源位置待定"),
+            ValueOrUnknown(JmaEewMessageParser.GetString(root, "magnitude"), "不明"),
+            FormatDepth(JmaEewMessageParser.GetString(root, "depth")),
+            JmaEewMessageParser.GetString(root, "intensity"),
+            reportType,
+            latitude,
+            longitude,
+            originTime.Value,
+            reportTime ?? originTime.Value,
+            EarthquakeSource.Cenc,
+            reportTime);
+    }
+
+    private static bool TryGetCoordinates(
+        JsonElement root,
+        string latitudeProperty,
+        string longitudeProperty,
+        out double latitude,
+        out double longitude)
+    {
+        if (!JmaEewMessageParser.TryGetNumber(root, latitudeProperty, out latitude) ||
+            !JmaEewMessageParser.TryGetNumber(root, longitudeProperty, out longitude) ||
+            !double.IsFinite(latitude) ||
+            !double.IsFinite(longitude) ||
+            latitude is < -90 or > 90 ||
+            longitude is < -180 or > 180)
+        {
+            latitude = 0;
+            longitude = 0;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static string ValueOrUnknown(string? value, string unknown)
+        => string.IsNullOrWhiteSpace(value) ? unknown : value.Trim();
+
+    private static string FormatDepth(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "待定";
+        }
+
+        var normalized = value.Trim();
+        if (normalized.EndsWith("km", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = normalized[..^2].Trim();
+        }
+
+        return double.TryParse(
+            normalized,
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture,
+            out var depthKm) &&
+            double.IsFinite(depthKm) &&
+            depthKm >= 0
+                ? $"{depthKm.ToString("0.###", CultureInfo.InvariantCulture)} km"
+                : value.Trim();
+    }
+
+    private sealed class InformationFeedState
+    {
+        public bool Initialized { get; set; }
+        public Dictionary<string, string> Fingerprints { get; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed record InformationEntry(
+        int Index,
+        EarthquakeInformation Information,
+        string Fingerprint);
+
+    private static class JmaEewMessageParser
+    {
+        private static readonly string[] DateFormats =
+        [
+            "yyyy/MM/dd HH:mm:ss",
+            "yyyy/MM/dd HH:mm",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm"
+        ];
+
+        public static bool TryParse(
+            JsonElement root,
+            out Earthquake? earthquake,
+            out string? cancelledEventId,
+            out DateTimeOffset? announcedTime,
+            TimeProvider? clock = null)
+        {
+            earthquake = null;
+            cancelledEventId = null;
+            announcedTime = null;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            var type = GetString(root, "type");
+            if (!string.IsNullOrEmpty(type) && type != "jma_eew")
+            {
+                return false;
+            }
+
+            if (GetBoolean(root, "isTraining"))
+            {
+                return false;
+            }
+
+            var eventId = GetString(root, "EventID");
+            if (GetBoolean(root, "isCancel"))
+            {
+                cancelledEventId = eventId;
+                announcedTime = GetJapanTime(root, "AnnouncedTime");
+                return cancelledEventId is not null;
+            }
+
+            if (!TryGetNumber(root, "Magnitude", out var magnitude) ||
+                !TryGetNumber(root, "Depth", out var depthKm) ||
+                !TryGetNumber(root, "Latitude", out var latitude) ||
+                !TryGetNumber(root, "Longitude", out var longitude) ||
+                !double.IsFinite(magnitude) ||
+                !double.IsFinite(depthKm) ||
+                !double.IsFinite(latitude) ||
+                !double.IsFinite(longitude) ||
+                depthKm < 0 ||
+                latitude is < -90 or > 90 ||
+                longitude is < -180 or > 180)
+            {
+                return false;
+            }
+
+            var isWarn = GetBoolean(root, "isWarn");
+            var isFinal = GetBoolean(root, "isFinal");
+            var issuedAt = GetJapanTime(root, "AnnouncedTime");
+            var origin = GetJapanTime(root, "OriginTime");
+            announcedTime = issuedAt ?? origin;
+            var location = GetString(root, "Hypocenter");
+            earthquake = new Earthquake(
+                ValueOrUnknown(location, ValueOrUnknown(GetString(root, "Title"), "震源地不明")),
+                magnitude,
+                depthKm,
+                latitude,
+                longitude,
+                origin ?? issuedAt ?? (clock ?? TimeProvider.System).GetUtcNow(),
+                isWarn ? "紧急地震警报" : isFinal ? "最终报" : "紧急地震预报",
+                Shindo.Parse(GetString(root, "MaxIntensity")),
+                IntensityScale.Shindo,
+                eventId,
+                TryGetInteger(root, "Serial", out var serial)
+                    ? serial
+                    : null,
+                isWarn,
+                isFinal,
+                Source: EarthquakeSource.Jma,
+                PublishedAtUtc: issuedAt);
+            return true;
+        }
+
+        public static string? GetString(JsonElement root, string propertyName)
+        {
+            if (!root.TryGetProperty(propertyName, out var value))
+            {
+                return null;
+            }
+
+            return value.ValueKind switch
+            {
+                JsonValueKind.String => value.GetString(),
+                JsonValueKind.Number => value.GetRawText(),
+                _ => null
+            };
+        }
+
+        public static bool GetBoolean(JsonElement root, string propertyName)
+            => root.TryGetProperty(propertyName, out var value) &&
+               value.ValueKind is JsonValueKind.True;
+
+        public static bool TryGetNumber(JsonElement root, string propertyName, out double number)
+        {
+            number = 0;
+            if (!root.TryGetProperty(propertyName, out var value))
+            {
+                return false;
+            }
+
+            if (value.ValueKind == JsonValueKind.Number)
+            {
+                return value.TryGetDouble(out number);
+            }
+
+            return value.ValueKind == JsonValueKind.String &&
+                   double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number);
+        }
+
+        public static bool TryGetInteger(JsonElement root, string propertyName, out int number)
+        {
+            number = 0;
+            if (!root.TryGetProperty(propertyName, out var value))
+            {
+                return false;
+            }
+
+            if (value.ValueKind == JsonValueKind.Number)
+            {
+                return value.TryGetInt32(out number);
+            }
+
+            return value.ValueKind == JsonValueKind.String &&
+                   int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
+        }
+
+        public static DateTimeOffset? GetJapanTime(JsonElement root, string propertyName)
+        {
+            var value = GetString(root, propertyName);
+            if (string.IsNullOrWhiteSpace(value) ||
+                !DateTime.TryParseExact(
+                    value,
+                    DateFormats,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var japanDateTime))
+            {
+                return null;
+            }
+
+            var localTime = DateTime.SpecifyKind(japanDateTime, DateTimeKind.Unspecified);
+            return new DateTimeOffset(localTime, JapanTime.Offset).ToUniversalTime();
+        }
+    }
+
+    private static class CencEewMessageParser
+    {
+        private static readonly string[] DateFormats =
+        [
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm",
+            "yyyy/MM/dd HH:mm:ss",
+            "yyyy/MM/dd HH:mm"
+        ];
+
+        public static bool IsMessage(JsonElement root)
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            var type = JmaEewMessageParser.GetString(root, "type");
+            return type is "cenc_eew" or "CENC" or "cenc" ||
+                   string.IsNullOrEmpty(type) &&
+                   (root.TryGetProperty("ReportNum", out _) ||
+                    root.TryGetProperty("HypoCenter", out _));
+        }
+
+        public static bool TryParse(
+            JsonElement root,
+            out Earthquake? earthquake,
+            out string? cancelledEventId,
+            out DateTimeOffset? announcedTime,
+            bool requireReportTime = true)
+        {
+            earthquake = null;
+            cancelledEventId = null;
+            announcedTime = null;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            var type = JmaEewMessageParser.GetString(root, "type");
+            if (!string.IsNullOrEmpty(type) &&
+                type is not "cenc_eew" and not "CENC" and not "cenc")
+            {
+                return false;
+            }
+
+            var eventId = JmaEewMessageParser.GetString(root, "EventID");
+            if (JmaEewMessageParser.GetBoolean(root, "isCancel"))
+            {
+                cancelledEventId = eventId is null ? null : $"CENC:{eventId}";
+                announcedTime = GetChinaTime(root, "ReportTime");
+                return cancelledEventId is not null;
+            }
+
+            if (!JmaEewMessageParser.TryGetNumber(root, "Magnitude", out var magnitude) ||
+                !JmaEewMessageParser.TryGetNumber(root, "Latitude", out var latitude) ||
+                !JmaEewMessageParser.TryGetNumber(root, "Longitude", out var longitude) ||
+                !double.IsFinite(magnitude) ||
+                !double.IsFinite(latitude) ||
+                !double.IsFinite(longitude) ||
+                latitude is < -90 or > 90 ||
+                longitude is < -180 or > 180)
+            {
+                return false;
+            }
+
+            var depthKnown = JmaEewMessageParser.TryGetNumber(root, "Depth", out var depthKm) &&
+                             double.IsFinite(depthKm) &&
+                             depthKm >= 0;
+            if (!depthKnown && !IsDepthMissing(root))
+            {
+                return false;
+            }
+
+            announcedTime = GetChinaTime(root, "ReportTime");
+            var originTime = GetChinaTime(root, "OriginTime");
+            if ((requireReportTime && announcedTime is null) || originTime is null || string.IsNullOrWhiteSpace(eventId))
+            {
+                return false;
+            }
+
+            var serial = JmaEewMessageParser.TryGetInteger(root, "ReportNum", out var reportNumber)
+                ? reportNumber
+                : (int?)null;
+            var maximumIntensity = JmaEewMessageParser.TryGetNumber(root, "MaxIntensity", out var intensity) &&
+                                   double.IsFinite(intensity) &&
+                                   intensity >= 0
+                ? intensity
+                : (double?)null;
+            var location = JmaEewMessageParser.GetString(root, "HypoCenter");
+            earthquake = new Earthquake(
+                string.IsNullOrWhiteSpace(location)
+                    ? "中国地震台网地震预警"
+                    : location,
+                magnitude,
+                depthKm,
+                latitude,
+                longitude,
+                originTime.Value,
+                "中国地震台网地震预警",
+                maximumIntensity,
+                IntensityScale.Intensity,
+                $"CENC:{eventId}",
+                serial,
+                true,
+                DepthKnown: depthKnown,
+                Source: EarthquakeSource.Cenc,
+                PublishedAtUtc: announcedTime);
+            return true;
+        }
+
+        private static bool IsDepthMissing(JsonElement root)
+            => !root.TryGetProperty("Depth", out var value) ||
+               value.ValueKind == JsonValueKind.Null ||
+               value.ValueKind == JsonValueKind.String &&
+               string.IsNullOrWhiteSpace(value.GetString());
+
+        public static DateTimeOffset? GetChinaTime(JsonElement root, string propertyName)
+        {
+            var value = JmaEewMessageParser.GetString(root, propertyName);
+            if (string.IsNullOrWhiteSpace(value) ||
+                !DateTime.TryParseExact(
+                    value,
+                    DateFormats,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var chinaDateTime))
+            {
+                return null;
+            }
+
+            return new DateTimeOffset(
+                DateTime.SpecifyKind(chinaDateTime, DateTimeKind.Unspecified),
+                ChinaOffset).ToUniversalTime();
+        }
+    }
+}

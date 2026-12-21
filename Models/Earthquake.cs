@@ -1,0 +1,33 @@
+namespace QuakeO.Models;
+
+public sealed record Earthquake(
+    string Title,
+    double Magnitude,
+    double DepthKm,
+    double Latitude,
+    double Longitude,
+    DateTimeOffset OriginTimeUtc,
+    string Status,
+    double? EstimatedMaximumIntensity = null,
+    IntensityScale? IntensityScale = null,
+    string? EventId = null,
+    int? Serial = null,
+    bool IsWarning = true,
+    bool IsFinal = false,
+    bool DepthKnown = true,
+    EarthquakeSource Source = EarthquakeSource.Unknown,
+    DateTimeOffset? PublishedAtUtc = null);
+
+public enum IntensityScale
+{
+    Intensity,
+    Shindo
+}
+
+public enum EarthquakeSource
+{
+    Jma,
+    Cenc,
+    Simulation,
+    Unknown
+}

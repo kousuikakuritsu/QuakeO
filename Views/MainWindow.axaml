@@ -1,0 +1,102 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:QuakeO.Maps"
+        xmlns:views="using:QuakeO.Views"
+        x:Class="QuakeO.Views.MainWindow"
+        Title="QuakeO 地震预警"
+        Width="1280"
+        Height="720"
+        Background="#071521"
+        WindowState="FullScreen"
+        WindowDecorations="None">
+  <Grid>
+    <local:MapCanvas x:Name="Map" />
+    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="16" RowSpacing="10" Margin="32">
+      <Viewbox x:Name="EarthquakePanel" IsVisible="False" StretchDirection="DownOnly"
+               HorizontalAlignment="Left" VerticalAlignment="Top">
+        <views:EarthquakeCard x:Name="EventCard" />
+      </Viewbox>
+      <Viewbox Grid.Row="1" IsVisible="{Binding #EarthquakePanel.IsVisible}"
+               HorizontalAlignment="Left" VerticalAlignment="Bottom"
+               IsHitTestVisible="False" StretchDirection="DownOnly">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Border x:Name="LegendPanel" Width="110" CornerRadius="10" Padding="4,3,4,6"
+                  BorderBrush="#60494949" BorderThickness="1" BoxShadow="inset 0 0 10 0 #554D4D4D"
+                  Background="#801E1E1E" TextElement.Foreground="White" TextElement.FontWeight="SemiBold">
+            <StackPanel>
+              <Grid ColumnDefinitions="*,18,*" Height="25">
+                <TextBlock Text="烈度" FontSize="17" HorizontalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="震度" FontSize="17" HorizontalAlignment="Center" />
+              </Grid>
+              <StackPanel x:Name="IntensityLegend" TextElement.FontSize="18" />
+              <TextBlock x:Name="ObservationStatus" IsVisible="False" FontSize="14"
+                         HorizontalAlignment="Center" Margin="0,3,0,0" />
+            </StackPanel>
+          </Border>
+          <views:LocalAlertCard x:Name="LocalCard" VerticalAlignment="Bottom" />
+        </StackPanel>
+      </Viewbox>
+      <StackPanel Grid.Row="2" Grid.ColumnSpan="2" x:Name="ClockRow" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                  Orientation="Horizontal" Spacing="12" IsHitTestVisible="False"
+                  TextElement.FontSize="16" TextElement.FontWeight="SemiBold">
+        <StackPanel.Effect>
+          <DropShadowEffect BlurRadius="3" OffsetX="0" OffsetY="1" Color="Black" Opacity="1" />
+        </StackPanel.Effect>
+        <TextBlock x:Name="ClockText" Foreground="White" />
+        <TextBlock x:Name="JmaOfflineText" Foreground="Yellow" Text="无法连接到JMA官方" IsVisible="False" />
+      </StackPanel>
+      <Border Grid.Row="2" Grid.ColumnSpan="2" x:Name="DebugPanel" IsVisible="False" HorizontalAlignment="Left"
+              VerticalAlignment="Bottom"
+              Padding="12"
+              CornerRadius="7"
+              Background="#E814222C">
+        <StackPanel Spacing="4">
+          <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding #ReplayTimeText.IsVisible}"
+                      TextElement.FontWeight="Bold" TextElement.FontSize="15">
+            <TextBlock x:Name="ReplayTimeText" Text="回放 · 等待带发布时间的推送" Foreground="#FFD166" IsVisible="False" />
+            <TextBlock Foreground="Yellow" Text="{Binding #JmaOfflineText.Text}" IsVisible="{Binding #JmaOfflineText.IsVisible}" />
+          </StackPanel>
+          <TextBlock x:Name="MapStatusText" Text="离线地图" Foreground="#D6E0E5" FontSize="13" TextWrapping="Wrap" MaxWidth="700" />
+          <TextBlock x:Name="DebugStatusText" Foreground="#A9C0CC" FontSize="12" />
+        </StackPanel>
+      </Border>
+      <Grid Grid.Column="1" Grid.RowSpan="2" RowDefinitions="Auto,*">
+        <TextBlock x:Name="FpsText" IsVisible="False" Text="-- FPS" Margin="0,0,0,8"
+                   HorizontalAlignment="Right" IsHitTestVisible="False"
+                   FontSize="16" FontWeight="Bold" Foreground="White" />
+        <views:TsunamiCard Grid.Row="1" x:Name="TsunamiPanel" />
+      </Grid>
+    </Grid>
+    <Border x:Name="ConnectionNotice" IsVisible="False" MaxWidth="476" Margin="24"
+            HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+            Background="#F514222C" BorderBrush="#AD8846" BorderThickness="1" CornerRadius="12"
+            Padding="24,20" BoxShadow="0 6 20 0 #55000000">
+      <StackPanel Spacing="10">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Ellipse Width="10" Height="10" Fill="#FFD166" VerticalAlignment="Center" />
+          <TextBlock Text="WebSocket 未连接" FontSize="22" FontWeight="Bold" Foreground="#FFD166" />
+        </StackPanel>
+        <TextBlock x:Name="ConnectionHint" FontSize="15" Foreground="White" TextWrapping="Wrap"
+                   Text="暂时无法接收 Wolfx 推送，正在自动重连。" />
+        <Border Height="1" Background="#405968" Margin="0,3" />
+        <TextBlock Text="1. 检查网络连接，确认推送服务已启动。" TextWrapping="Wrap" Foreground="#D6E0E5" />
+        <TextBlock Text="2. 核对 config.toml 中 [wolfx] 的 websocket_url，确认地址、端口和路径正确。" TextWrapping="Wrap" Foreground="#D6E0E5" />
+        <TextBlock Text="3. 检查代理和防火墙是否允许连接该服务。" TextWrapping="Wrap" Foreground="#D6E0E5" />
+        <TextBlock x:Name="ConnectionDetail" IsVisible="False" TextWrapping="Wrap" FontSize="12" Foreground="#A9C0CC" />
+      </StackPanel>
+    </Border>
+    <Border x:Name="ReplayCommandPanel" IsVisible="False" MaxWidth="540" Margin="24"
+            VerticalAlignment="Center" Background="#FA14222C" BorderBrush="#678899"
+            BorderThickness="1" CornerRadius="10" Padding="18">
+      <StackPanel Spacing="10">
+        <TextBlock Text="回放 · 发送 WebSocket 消息" Foreground="#FFD166" FontSize="17" FontWeight="Bold" />
+        <TextBox x:Name="ReplayCommandInput" PlaceholderText="输入要发送的文本或 JSON" />
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <TextBlock x:Name="ReplayCommandHint" VerticalAlignment="Center" Foreground="#C0D3DD" TextWrapping="Wrap" />
+          <Button Grid.Column="1" x:Name="ReplayCancel" Content="取消" />
+          <Button Grid.Column="2" x:Name="ReplaySend" Content="发送" />
+        </Grid>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

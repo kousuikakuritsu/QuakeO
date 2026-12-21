@@ -1,0 +1,532 @@
+using Avalonia.Media;
+using Tomlyn;
+using Tomlyn.Model;
+using QuakeO.Models;
+
+namespace QuakeO.Configuration;
+
+internal enum StationStyle { Mix, Nied, Srev }
+
+public sealed class AppSettings
+{
+    public bool Fullscreen { get; private init; } = true;
+    internal LocationSettings? Location { get; private init; }
+    public string GeoJsonDirectory { get; private init; } = "Data";
+    public string TileCacheDirectory { get; private init; } = string.Empty;
+    public string IntensityRegionsGeoJsonPath { get; private init; } = string.Empty;
+    public string ChinaCountiesTopoJsonPath { get; private init; } = string.Empty;
+    public string TaiwanRegionsGeoJsonPath { get; private init; } = string.Empty;
+    public double ChinaCountyOffsetLatitude { get; private init; }
+    public double ChinaCountyOffsetLongitude { get; private init; }
+    public double CenterLatitude { get; private init; } = 31.77122;
+    public double CenterLongitude { get; private init; } = 113.74282;
+    public double Zoom { get; private init; } = 3;
+    public double EarthquakeZoom { get; private init; } = 30;
+    public bool SimulationEnabled { get; private init; } = true;
+    public string SimulationTitle { get; private init; } = "F9 模拟地震预警";
+    public bool SimulationIsWarning { get; private init; } = true;
+    public bool SimulationIsFinal { get; private init; }
+    public int? SimulationSerial { get; private init; } = 1;
+    public double SimulationMagnitude { get; private init; } = 5.8;
+    public double SimulationDepthKm { get; private init; } = 10;
+    public double SimulationLatitude { get; private init; } = 34.6937;
+    public double SimulationLongitude { get; private init; } = 135.5023;
+    public double SimulationElapsedSeconds { get; private init; }
+    public bool Debug { get; private init; }
+    public bool ShowFps { get; private init; }
+    public int TsunamiMaxRows { get; private init; } = 12;
+    public double TsunamiPageSeconds { get; private init; } = 5;
+    public bool ShowJmaSource { get; private init; } = true;
+    public bool ShowCencSource { get; private init; } = true;
+    public bool PopupOnEarthquakeWarning { get; private init; } = true;
+    public bool PopupOnLocalFelt { get; private init; }
+    public bool PopupOnLocalStrong { get; private init; }
+    public bool PopupOnTsunamiWarning { get; private init; } = true;
+    public double EarthquakeFocusSeconds { get; private init; } = 5;
+    public double InformationDisplaySeconds { get; private init; } = 10;
+    public double InformationDisplaySecondsWithActiveAlerts { get; private init; } = 5;
+    public double EarthquakeFocusTransitionSeconds { get; private init; } = 1;
+    public double EventDestructionCountdownSeconds { get; private init; } = 30;
+    public double JmaFinalReportTimeoutSeconds { get; private init; } = 120;
+    public Color Ocean { get; private init; } = Color.Parse("#071521");
+    public Color Land { get; private init; } = Color.Parse("#263A42");
+    public Color Boundary { get; private init; } = Color.Parse("#78909C");
+    public Color PWave { get; private init; } = Color.Parse("#A0A0A0");
+    public Color SWave { get; private init; } = Color.Parse("#FFFF00");
+    public Color SWaveWarning { get; private init; } = Color.Parse("#FF0000");
+    public double IntensityOverlayOpacity { get; private init; } = 0.72;
+    public Color Shindo1 { get; private init; } = Color.Parse("#CFCFCF");
+    public Color Shindo2 { get; private init; } = Color.Parse("#3FAFFF");
+    public Color Shindo3 { get; private init; } = Color.Parse("#5FDF8F");
+    public Color Shindo4 { get; private init; } = Color.Parse("#F7E757");
+    public Color Shindo5Weak { get; private init; } = Color.Parse("#FF8F00");
+    public Color Shindo5Strong { get; private init; } = Color.Parse("#FF4F00");
+    public Color Shindo6Weak { get; private init; } = Color.Parse("#DF0F0F");
+    public Color Shindo6Strong { get; private init; } = Color.Parse("#AF0000");
+    public Color Shindo7 { get; private init; } = Color.Parse("#7F007F");
+    public double WaveZoomOutDistanceKm { get; private init; } = 400;
+    public double IntensitySiteAmplification { get; private init; } = 1.5;
+    public double IntensityFiniteSourceDistanceFactor { get; private init; } = 0.25;
+    public double ChinaIntensityBias { get; private init; } = -0.5;
+    public int ChinaMinimumIntensity { get; private init; } = 2;
+    private Color Intensity1 { get; init; } = Color.Parse("#9F9F9F");
+    private Color Intensity3 { get; init; } = Color.Parse("#5FCFFF");
+    public bool WolfxEnabled { get; private init; } = true;
+    public bool JmaTsunamiEnabled { get; private init; } = true;
+    public bool ShowTsunamiForecast { get; private init; }
+    internal TsunamiFlash TsunamiFlash { get; private init; } = new();
+    public string WolfxWebSocketUrl { get; private init; } = "wss://ws-api.wolfx.jp/all_eew";
+    public bool WolfxReplyToHeartbeat { get; private init; }
+    public bool WolfxReplay { get; private init; }
+    public bool JmaFlashEnabled { get; private init; } = true;
+    internal StationStyle KyoshinStyle { get; private init; }
+    public bool KyoshinMonitorEnabled { get; private init; } = true;
+    public bool WolfxValidateAlertTime { get; private init; } = true;
+    public double WolfxMaxAlertAgeSeconds { get; private init; } = 300;
+
+    public static AppSettings Load(string baseDirectory)
+    {
+        var path = Path.Combine(baseDirectory, "config.toml");
+        if (!File.Exists(path))
+        {
+            File.WriteAllText(path, DefaultToml);
+        }
+
+        var root = TomlSerializer.Deserialize<TomlTable>(File.ReadAllText(path))
+            ?? throw new InvalidDataException($"Invalid TOML configuration: {path}");
+        var app = Section(root, "app");
+        var map = Section(root, "map");
+        var colors = Section(root, "colors");
+        var wave = Section(root, "wave");
+        var display = Section(root, "display");
+        var intensity = Section(root, "intensity");
+        var simulation = Section(root, "simulation");
+        var alerts = Section(root, "alerts");
+        var wolfx = Section(root, "wolfx");
+        var flash = Section(root, "tsunami_flash");
+        var stations = Section(root, "kyoshin_monitor");
+        var replay = GetBool(wolfx, "replay", false);
+
+        var geoJsonDirectory = GetString(
+            map,
+            "geojson_directory",
+            GetString(map, "geojson_path", "Data"));
+        if (Path.HasExtension(geoJsonDirectory))
+        {
+            geoJsonDirectory = Path.GetDirectoryName(geoJsonDirectory) ?? "Data";
+        }
+
+        if (!Path.IsPathRooted(geoJsonDirectory))
+        {
+            geoJsonDirectory = Path.GetFullPath(Path.Combine(baseDirectory, geoJsonDirectory));
+        }
+
+        var intensityRegionsGeoJson = GetString(
+            map,
+            "intensity_regions_geojson",
+            "jp_eqinfo_0.01_simplified.geojson");
+        if (string.IsNullOrWhiteSpace(intensityRegionsGeoJson))
+        {
+            intensityRegionsGeoJson = "jp_eqinfo_0.01_simplified.geojson";
+        }
+
+        var intensityRegionsGeoJsonPath = Path.IsPathRooted(intensityRegionsGeoJson)
+            ? Path.GetFullPath(intensityRegionsGeoJson)
+            : Path.GetFullPath(Path.Combine(geoJsonDirectory, intensityRegionsGeoJson));
+        var chinaCountiesTopoJson = GetString(map, "china_counties_topojson", "xian_quanguo.aligned.json");
+        var chinaCountiesTopoJsonPath = Path.IsPathRooted(chinaCountiesTopoJson)
+            ? Path.GetFullPath(chinaCountiesTopoJson)
+            : Path.GetFullPath(Path.Combine(geoJsonDirectory, chinaCountiesTopoJson));
+        var taiwanRegionsGeoJson = GetString(map, "taiwan_regions_geojson", "taiwan.json");
+
+        var tileCacheDirectory = GetString(map, "tile_cache_directory", string.Empty);
+        if (string.IsNullOrWhiteSpace(tileCacheDirectory))
+        {
+            var localCacheDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (OperatingSystem.IsLinux())
+            {
+                localCacheDirectory = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+                if (string.IsNullOrWhiteSpace(localCacheDirectory))
+                {
+                    localCacheDirectory = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        ".cache");
+                }
+            }
+
+            tileCacheDirectory = Path.Combine(localCacheDirectory, "QuakeO", "MapTiles");
+        }
+        else if (!Path.IsPathRooted(tileCacheDirectory))
+        {
+            tileCacheDirectory = Path.GetFullPath(Path.Combine(baseDirectory, tileCacheDirectory));
+        }
+
+        return new AppSettings
+        {
+            Fullscreen = GetBool(app, "fullscreen", true),
+            Location = LocationSettings.Parse(Section(root, "location")),
+            GeoJsonDirectory = geoJsonDirectory,
+            TileCacheDirectory = tileCacheDirectory,
+            IntensityRegionsGeoJsonPath = intensityRegionsGeoJsonPath,
+            ChinaCountiesTopoJsonPath = chinaCountiesTopoJsonPath,
+            TaiwanRegionsGeoJsonPath = Path.GetFullPath(taiwanRegionsGeoJson, geoJsonDirectory),
+            ChinaCountyOffsetLatitude = Math.Clamp(GetDouble(map, "china_county_offset_latitude", 0), -5, 5),
+            ChinaCountyOffsetLongitude = Math.Clamp(GetDouble(map, "china_county_offset_longitude", 0), -5, 5),
+            CenterLatitude = GetDouble(map, "center_latitude", 31.77122),
+            CenterLongitude = GetDouble(map, "center_longitude", 113.74282),
+            Zoom = Math.Clamp(GetDouble(map, "zoom", 3), 0.1, 10),
+            EarthquakeZoom = Math.Clamp(GetDouble(map, "earthquake_zoom", 30), 0.1, 60),
+            SimulationEnabled = GetBool(simulation, "enabled", true),
+            SimulationTitle = GetString(simulation, "title", "F9 模拟地震预警"),
+            SimulationIsWarning = GetBool(simulation, "is_warning", true),
+            SimulationIsFinal = GetBool(simulation, "is_final", false),
+            SimulationSerial = GetInteger(simulation, "serial", 1),
+            SimulationMagnitude = Math.Clamp(GetDouble(simulation, "magnitude", 5.8), 0, 10),
+            SimulationDepthKm = Math.Max(0, GetDouble(simulation, "depth_km", 10)),
+            SimulationLatitude = Math.Clamp(GetDouble(simulation, "latitude", 34.6937), -90, 90),
+            SimulationLongitude = Math.Clamp(GetDouble(simulation, "longitude", 135.5023), -180, 180),
+            SimulationElapsedSeconds = Math.Max(0, GetDouble(simulation, "elapsed_seconds", 0)),
+            Debug = GetBool(display, "debug", false),
+            ShowFps = GetBool(display, "show_fps", false),
+            TsunamiMaxRows = Math.Max(2, GetInteger(display, "tsunami_max_rows", 12) ?? 12),
+            TsunamiPageSeconds = GetDuration(display, "tsunami_page_seconds", 5),
+            ShowJmaSource = GetBool(display, "show_jma_source", true),
+            ShowCencSource = GetBool(display, "show_cenc_source", true),
+            PopupOnEarthquakeWarning = GetBool(alerts, "popup_on_earthquake_warning", true),
+            PopupOnLocalFelt = GetBool(alerts, "popup_on_local_felt", false),
+            PopupOnLocalStrong = GetBool(alerts, "popup_on_local_strong", false),
+            PopupOnTsunamiWarning = GetBool(alerts, "popup_on_tsunami_warning", true),
+            EarthquakeFocusSeconds = Math.Clamp(GetDouble(alerts, "focus_seconds", 5), 1, 300),
+            InformationDisplaySeconds = GetDuration(alerts, "information_display_seconds", 10),
+            InformationDisplaySecondsWithActiveAlerts = GetDuration(
+                alerts, "information_display_seconds_with_active_alerts", 5),
+            EarthquakeFocusTransitionSeconds = Math.Clamp(
+                GetDouble(alerts, "focus_transition_seconds", 1),
+                0,
+                10),
+            JmaFinalReportTimeoutSeconds = GetDuration(alerts, "jma_final_report_timeout_seconds", 120),
+            EventDestructionCountdownSeconds = Math.Clamp(
+                GetDouble(alerts, "event_destruction_countdown_seconds", 30),
+                0,
+                3600),
+            Ocean = GetColor(colors, "ocean", "#071521"),
+            Land = GetColor(colors, "land", "#263A42"),
+            Boundary = GetColor(colors, "boundary", "#78909C"),
+            PWave = GetColor(colors, "p_wave", "#A0A0A0"),
+            SWave = GetColor(colors, "s_wave", "#FFFF00"),
+            SWaveWarning = GetColor(colors, "s_wave_warning", "#FF0000"),
+            IntensityOverlayOpacity = Math.Clamp(GetDouble(colors, "intensity_overlay_opacity", 0.72), 0, 1),
+            Shindo1 = GetColor(colors, "shindo_1", "#CFCFCF"),
+            Shindo2 = GetColor(colors, "shindo_2", "#3FAFFF"),
+            Shindo3 = GetColor(colors, "shindo_3", "#5FDF8F"),
+            Shindo4 = GetColor(colors, "shindo_4", "#F7E757"),
+            Shindo5Weak = GetColor(colors, "shindo_5_weak", "#FF8F00"),
+            Shindo5Strong = GetColor(colors, "shindo_5_strong", "#FF4F00"),
+            Shindo6Weak = GetColor(colors, "shindo_6_weak", "#DF0F0F"),
+            Shindo6Strong = GetColor(colors, "shindo_6_strong", "#AF0000"),
+            Shindo7 = GetColor(colors, "shindo_7", "#7F007F"),
+            WaveZoomOutDistanceKm = Math.Max(1, GetDouble(wave, "zoom_out_distance_km", 400)),
+            IntensitySiteAmplification = Math.Clamp(GetDouble(intensity, "site_amplification", 1.5), 0.1, 10),
+            IntensityFiniteSourceDistanceFactor = Math.Clamp(
+                GetDouble(intensity, "finite_source_distance_factor", 0.25),
+                0,
+                1),
+            ChinaIntensityBias = Math.Clamp(
+                GetDouble(intensity, "china_intensity_bias", -0.5),
+                -4,
+                4),
+            ChinaMinimumIntensity = Math.Clamp(
+                GetInteger(intensity, "china_minimum_intensity", 2) ?? 2,
+                1,
+                12),
+            Intensity1 = GetColor(colors, "china_intensity_1", "#9F9F9F"),
+            Intensity3 = GetColor(colors, "china_intensity_3", "#5FCFFF"),
+            WolfxEnabled = GetBool(wolfx, "enabled", true),
+            JmaTsunamiEnabled = GetBool(wolfx, "jma_tsunami_enabled", true),
+            ShowTsunamiForecast = GetBool(wolfx, "show_tsunami_forecast", false),
+            TsunamiFlash = new TsunamiFlash(
+                GetMilliseconds(flash, "fade_in_ms", 100),
+                GetMilliseconds(flash, "on_ms", 3000),
+                GetMilliseconds(flash, "fade_out_ms", 500),
+                GetMilliseconds(flash, "off_ms", 400)),
+            WolfxWebSocketUrl = GetString(
+                wolfx,
+                "websocket_url",
+                "wss://ws-api.wolfx.jp/all_eew").Trim(),
+            WolfxReplyToHeartbeat = GetBool(wolfx, "reply_to_heartbeat", false),
+            WolfxReplay = replay,
+            JmaFlashEnabled = !replay && GetBool(Section(root, "jma_flash"), "enabled", true),
+            KyoshinMonitorEnabled = !replay && GetBool(stations, "enabled", true),
+            KyoshinStyle = GetString(stations, "style", "mix").Trim().ToLowerInvariant() switch
+            {
+                "nied" => StationStyle.Nied,
+                "srev" => StationStyle.Srev,
+                _ => StationStyle.Mix
+            },
+            WolfxValidateAlertTime = !replay && GetBool(wolfx, "validate_alert_time", true),
+            WolfxMaxAlertAgeSeconds = Math.Clamp(
+                GetDouble(wolfx, "max_alert_age_seconds", 300),
+                1,
+                86400)
+        };
+    }
+
+    public Earthquake CreateSimulatedEarthquake(DateTimeOffset now)
+        => new(
+            SimulationTitle,
+            SimulationMagnitude,
+            SimulationDepthKm,
+            SimulationLatitude,
+            SimulationLongitude,
+            now.AddSeconds(-SimulationElapsedSeconds),
+            SimulationIsFinal ? "模拟最终报" : SimulationIsWarning ? "模拟预警" : "模拟预报",
+            IsWarning: SimulationIsWarning,
+            IsFinal: SimulationIsFinal,
+            Serial: SimulationSerial,
+            Source: EarthquakeSource.Simulation);
+
+    public Color GetIntensityColor(int band)
+        => band switch
+        {
+            1 => Shindo1,
+            2 => Shindo2,
+            3 => Shindo3,
+            4 => Shindo4,
+            5 => Shindo5Weak,
+            6 => Shindo5Strong,
+            7 => Shindo6Weak,
+            8 => Shindo6Strong,
+            9 => Shindo7,
+            _ => throw new ArgumentOutOfRangeException(nameof(band))
+        };
+
+    // The shared map key has two intensity-only steps and one shindo-only step (6+).
+    public Color GetChinaIntensityColor(int intensity) => intensity switch
+    {
+        1 => Intensity1,
+        2 => Shindo1,
+        3 => Intensity3,
+        4 => Shindo2,
+        5 => Shindo3,
+        6 => Shindo4,
+        7 => Shindo5Weak,
+        8 => Shindo5Strong,
+        9 => Shindo6Weak,
+        10 or 11 or 12 => Shindo7,
+        _ => throw new ArgumentOutOfRangeException(nameof(intensity))
+    };
+
+    public Color GetIntensityOverlayColor(int band) => WithOverlayOpacity(GetIntensityColor(band));
+
+    public Color GetChinaIntensityOverlayColor(int intensity) => WithOverlayOpacity(GetChinaIntensityColor(intensity));
+
+    private Color WithOverlayOpacity(Color color) => Color.FromArgb(
+        (byte)Math.Round(color.A * IntensityOverlayOpacity), color.R, color.G, color.B);
+
+    private static TomlTable Section(TomlTable root, string name)
+        => root.TryGetValue(name, out var value) && value is TomlTable section
+            ? section
+            : new TomlTable();
+
+    private static string GetString(TomlTable table, string key, string fallback)
+        => table.TryGetValue(key, out var value) && value is string text ? text : fallback;
+
+    private static bool GetBool(TomlTable table, string key, bool fallback)
+        => table.TryGetValue(key, out var value) && value is bool flag ? flag : fallback;
+
+    private static double GetDuration(TomlTable table, string key, double fallback)
+    {
+        var seconds = GetDouble(table, key, fallback);
+        return double.IsFinite(seconds) ? Math.Clamp(seconds, 1, 300) : fallback;
+    }
+
+    private static int GetMilliseconds(TomlTable table, string key, int fallback)
+        => table.TryGetValue(key, out var value) && value is long ms and >= 0 and <= int.MaxValue
+            ? (int)ms : fallback;
+
+    private static double GetDouble(TomlTable table, string key, double fallback)
+        => table.TryGetValue(key, out var value) && value is IConvertible convertible
+            ? convertible.ToDouble(System.Globalization.CultureInfo.InvariantCulture)
+            : fallback;
+
+    private static int? GetInteger(TomlTable table, string key, int? fallback)
+    {
+        if (!table.TryGetValue(key, out var value) || value is not IConvertible convertible)
+        {
+            return fallback;
+        }
+
+        var number = convertible.ToDouble(System.Globalization.CultureInfo.InvariantCulture);
+        return double.IsFinite(number) &&
+               number >= 1 &&
+               number <= int.MaxValue &&
+               number == Math.Truncate(number)
+            ? (int)number
+            : fallback;
+    }
+
+    private static Color GetColor(TomlTable table, string key, string fallback)
+        => Color.Parse(GetString(table, key, fallback));
+
+    public static string GetRomanIntensityLabel(int intensity)
+        => intensity switch
+        {
+            1 => "I",
+            2 => "II",
+            3 => "III",
+            4 => "IV",
+            5 => "V",
+            6 => "VI",
+            7 => "VII",
+            8 => "VIII",
+            9 => "IX",
+            10 => "X",
+            11 => "XI",
+            12 => "XII",
+            _ => "?"
+        };
+
+    private const string DefaultToml = """
+        [app]
+        fullscreen = true
+
+        [display]
+        debug = false
+        show_fps = false
+        # Maximum table rows per page including group headers (minimum 2, also limited by window height).
+        tsunami_max_rows = 12
+        # Seconds per page when the tsunami table spans multiple pages (1-300).
+        tsunami_page_seconds = 5.0
+        show_jma_source = true
+        show_cenc_source = true
+
+        [location]
+        # Uncomment BOTH coordinates to enable the permanent marker and local S-wave alerts.
+        # Use map coordinates in decimal degrees. Scale follows the location, not the epicenter.
+        # latitude = 35.6812
+        # longitude = 139.7671
+        # Both thresholds are inclusive. China intensity (also outside mapped regions) 1-12.
+        # Japan/Taiwan shindo 1-4, "5-", "5+", "6-", "6+", 7. Zero predictions are not shown.
+        felt_intensity = 2
+        strong_intensity = 5
+        felt_shindo = 1
+        strong_shindo = 4
+        # Keep the epicenter and location clear of panels when local shaking reaches the strong threshold.
+        fit_strong_alert = false
+
+        [map]
+        geojson_directory = "Data"
+        tile_cache_directory = ""
+        intensity_regions_geojson = "jp_eqinfo_0.01_simplified.geojson"
+        # Pre-aligned to china_provinces.geojson by Calibration/align_counties.py.
+        china_counties_topojson = "xian_quanguo.aligned.json"
+        # Native GeoJSON coordinates, independent of county offsets.
+        taiwan_regions_geojson = "taiwan.json"
+        # Additional manual offsets in degrees. Keep both at zero for the aligned file.
+        china_county_offset_latitude = 0.0
+        china_county_offset_longitude = 0.0
+        center_latitude = 31.77122
+        center_longitude = 113.74282
+        zoom = 3.0
+        earthquake_zoom = 30.0
+
+        [colors]
+        ocean = "#071521"
+        land = "#263A42"
+        boundary = "#78909C"
+        # P wave for all events, S wave for forecasts and S wave for warnings.
+        p_wave = "#A0A0A0"
+        s_wave = "#FFFF00"
+        s_wave_warning = "#FF0000"
+        intensity_overlay_opacity = 0.72
+        # Shared map colors. Intensities 2, 4-9 and 10+ use shindo 1, 2-6 weak and 7 respectively.
+        shindo_1 = "#CFCFCF"
+        shindo_2 = "#3FAFFF"
+        shindo_3 = "#5FDF8F"
+        shindo_4 = "#F7E757"
+        shindo_5_weak = "#FF8F00"
+        shindo_5_strong = "#FF4F00"
+        shindo_6_weak = "#DF0F0F"
+        shindo_6_strong = "#AF0000"
+        shindo_7 = "#7F007F"
+        china_intensity_1 = "#9F9F9F"
+        china_intensity_3 = "#5FCFFF"
+
+        [wave]
+        # P/S travel times use embedded JMA2001 and IASP91 tables.
+        zoom_out_distance_km = 400.0
+
+        [intensity]
+        # PGV amplification for Japan and the county intensity model. Taiwan uses its own PGA/PGV model.
+        site_amplification = 1.5
+        # Fraction of source radius growth above Mw 8.2; set to 0 to disable.
+        finite_source_distance_factor = 0.25
+        # Conservative correction for the approximate China attenuation model.
+        china_intensity_bias = -0.5
+        # Suppress the unreliable far-field intensity-I contour by default; set to 1 to show it.
+        china_minimum_intensity = 2
+        # Chinese county shading is a visualization approximation, not an official intensity forecast.
+
+        [tsunami_flash]
+        # Coastline animation in milliseconds. Set all four to 0 for steady display.
+        fade_in_ms = 100
+        on_ms = 3000
+        fade_out_ms = 500
+        off_ms = 400
+
+        [kyoshin_monitor]
+        # Yahoo! JAPAN / NIED live station dots. Uses the system proxy. Always off during Wolfx replay.
+        enabled = true
+        # Station style: mix, nied, srev
+        style = "mix"
+
+        [jma_flash]
+        # Check JMA directly for VXSE51 every 15 seconds. Always off during replay.
+        enabled = true
+
+        [wolfx]
+        enabled = true
+        # Receive JMA tsunami snapshots over this same Wolfx connection.
+        jma_tsunami_enabled = true
+        # Show forecast-only coasts and details alongside advisories and warnings.
+        show_tsunami_forecast = false
+        websocket_url = "wss://ws-api.wolfx.jp/all_eew"
+        reply_to_heartbeat = false
+        # Sync to each bulletin issue time and advance at 1x between pushes. Overrides validate_alert_time.
+        replay = false
+        # Applies to JMA and CENC WebSocket EEW reports outside replay mode.
+        validate_alert_time = true
+        # Outside replay, limit validated EEW reports and initial earthquake information by age.
+        max_alert_age_seconds = 300.0
+
+        [simulation]
+        enabled = true
+        title = "F9 模拟地震预警"
+        is_warning = true
+        is_final = false
+        serial = 1
+        magnitude = 5.8
+        depth_km = 10.0
+        latitude = 34.6937
+        longitude = 135.5023
+        elapsed_seconds = 0.0
+
+        [alerts]
+        # Bring the main window forward on new warnings and upgrades. Sounds are independent.
+        popup_on_earthquake_warning = true
+        # Independent local tiers from [location]. Felt excludes strong. Pop up on entry or upgrade.
+        popup_on_local_felt = false
+        popup_on_local_strong = false
+        popup_on_tsunami_warning = true
+        focus_seconds = 5.0
+        focus_transition_seconds = 1.0
+        # Earthquake information display time in seconds (1-300), excluding camera transition.
+        # The second duration applies while any EEW forecast or warning is active.
+        information_display_seconds = 10.0
+        information_display_seconds_with_active_alerts = 5.0
+        # Wait for the JMA final report after each new bulletin (1-300 seconds).
+        jma_final_report_timeout_seconds = 120.0
+        # Start this delay after S-wave coverage and, for JMA, final report or timeout.
+        event_destruction_countdown_seconds = 30.0
+        """;
+}

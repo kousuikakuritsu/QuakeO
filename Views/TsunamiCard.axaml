@@ -1,0 +1,33 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="QuakeO.Views.TsunamiCard">
+  <Viewbox x:Name="Table" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Top" StretchDirection="DownOnly">
+    <StackPanel Width="480" Background="Transparent">
+      <Grid x:Name="JapanClock" Height="48" ColumnDefinitions="Auto,Auto,Auto,*,Auto" IsVisible="False">
+        <Grid.Effect>
+          <DropShadowEffect BlurRadius="4" OffsetX="0" OffsetY="1" Color="Black" Opacity="1" />
+        </Grid.Effect>
+        <TextBlock Text="JST" Foreground="#9DDEFF" FontSize="16" FontWeight="Bold"
+                   Margin="0,0,8,0" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="日本時間" Foreground="White" FontWeight="SemiBold"
+                   FontSize="19" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2" x:Name="JapanTimeText" VerticalAlignment="Center" Margin="14,0,0,0"
+                   FontFamily="Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
+                   FontSize="34" FontWeight="Bold" Foreground="White" />
+        <TextBlock Grid.Column="3" x:Name="SourceLabel" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   FontSize="16" FontWeight="Bold" Foreground="Gold" />
+        <TextBlock Grid.Column="4" x:Name="PageNumber" VerticalAlignment="Center"
+                   FontSize="19" FontWeight="Bold" Foreground="White" />
+      </Grid>
+      <StackPanel x:Name="Lines" />
+      <Grid x:Name="Footer" Height="26" IsVisible="False">
+        <Grid.Effect>
+          <DropShadowEffect BlurRadius="3" OffsetX="0" OffsetY="1" Color="Black" Opacity="1" />
+        </Grid.Effect>
+        <Viewbox HorizontalAlignment="Right" StretchDirection="DownOnly">
+          <TextBlock x:Name="Status" FontSize="15" FontWeight="SemiBold" />
+        </Viewbox>
+      </Grid>
+    </StackPanel>
+  </Viewbox>
+</UserControl>

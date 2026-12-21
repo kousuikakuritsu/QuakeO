@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="QuakeO.Views.TsunamiTableLine"
+             FontFamily="Noto Sans JP, Noto Sans CJK JP, Yu Gothic, Meiryo"
+             FontSize="22">
+  <Grid>
+    <Grid ColumnDefinitions="260,125,95" x:Name="Line">
+      <Viewbox Margin="18,0,6,0" HorizontalAlignment="Left" StretchDirection="DownOnly">
+        <TextBlock x:Name="Area" />
+      </Viewbox>
+      <Viewbox Grid.Column="1" Margin="5,0" StretchDirection="DownOnly">
+        <TextBlock x:Name="Arrival" />
+      </Viewbox>
+      <Border Grid.Column="2" x:Name="HeightCell">
+        <Viewbox Margin="3,0" StretchDirection="DownOnly">
+          <TextBlock x:Name="Maximum" />
+        </Viewbox>
+      </Border>
+      <Border x:Name="Divider" HorizontalAlignment="Right" Width="2" Margin="0,5" />
+      <Border x:Name="HeaderDivider" Grid.Column="1" HorizontalAlignment="Right" Width="2" Margin="0,5" />
+      <Border x:Name="Rule" Grid.ColumnSpan="3" VerticalAlignment="Bottom" Height="1" Background="#30A5A7AC" />
+    </Grid>
+    <Border x:Name="ObservationHeader" IsVisible="False" Background="#0C1AA0"
+            BorderBrush="#526ADB" BorderThickness="2,2,2,0">
+      <Viewbox StretchDirection="DownOnly">
+        <TextBlock x:Name="ObservationTitle" FontWeight="Bold" Foreground="White" FontSize="25" />
+      </Viewbox>
+    </Border>
+    <Border x:Name="ObservationBody" IsVisible="False" BorderBrush="#526ADB" BorderThickness="2,0">
+      <Grid ColumnDefinitions="210,124,*">
+        <Grid.Background>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+            <GradientStop Offset="0" Color="#30364B" />
+            <GradientStop Offset="1" Color="#121B3C" />
+          </LinearGradientBrush>
+        </Grid.Background>
+        <Viewbox Margin="9,1,6,1" HorizontalAlignment="Left" StretchDirection="DownOnly">
+          <TextBlock x:Name="Station" FontWeight="Bold" FontSize="24" Foreground="White" />
+        </Viewbox>
+        <Grid Grid.Column="1" ColumnDefinitions="Auto,*" Margin="5,1">
+          <TextBlock x:Name="DayPeriod" Foreground="White" FontSize="14" LineHeight="15"
+                     TextAlignment="Center" VerticalAlignment="Center" />
+          <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Right">
+            <TextBlock x:Name="FirstTime" Foreground="White" FontSize="28" />
+          </Viewbox>
+        </Grid>
+        <Viewbox Grid.Column="2" Margin="4,1" StretchDirection="DownOnly">
+          <TextBlock FontSize="29" Foreground="#FFEB27" FontWeight="Medium"><Run x:Name="WaveValue" /><Run x:Name="WaveUnit" FontSize="18" /></TextBlock>
+        </Viewbox>
+        <Border HorizontalAlignment="Right" Width="1" Margin="0,4" Background="#BDCADC" />
+        <Border Grid.Column="1" HorizontalAlignment="Right" Width="1" Margin="0,4" Background="#BDCADC" />
+        <Border Grid.ColumnSpan="3" VerticalAlignment="Bottom" Height="1" Background="#77819B" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

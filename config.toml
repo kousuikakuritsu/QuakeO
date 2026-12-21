@@ -1,0 +1,141 @@
+[app]
+fullscreen = true
+
+[display]
+debug = false
+show_fps = false
+# Maximum table rows per page including group headers (minimum 2, also limited by window height).
+tsunami_max_rows = 12
+# Seconds per page when the tsunami table spans multiple pages (1-300).
+tsunami_page_seconds = 5.0
+show_jma_source = true
+show_cenc_source = true
+
+[location]
+# Uncomment BOTH coordinates to enable the permanent marker and local S-wave alerts.
+# Use map coordinates in decimal degrees. Scale follows the location, not the epicenter.
+# latitude = 35.6812
+# longitude = 139.7671
+# Both thresholds are inclusive. China intensity (also outside mapped regions) 1-12.
+# Japan/Taiwan shindo 1-4, "5-", "5+", "6-", "6+", 7. Zero predictions are not shown.
+felt_intensity = 2
+strong_intensity = 5
+felt_shindo = 1
+strong_shindo = 4
+# Keep the epicenter and location clear of panels when local shaking reaches the strong threshold.
+fit_strong_alert = false
+
+[map]
+geojson_directory = "Data"
+tile_cache_directory = ""
+intensity_regions_geojson = "jp_eqinfo_0.01_simplified.geojson"
+# Pre-aligned to china_provinces.geojson by Calibration/align_counties.py.
+china_counties_topojson = "xian_quanguo.aligned.json"
+# Native GeoJSON coordinates, independent of county offsets.
+taiwan_regions_geojson = "taiwan.json"
+# Additional manual offsets in degrees. Keep both at zero for the aligned file.
+china_county_offset_latitude = 0.0
+china_county_offset_longitude = 0.0
+center_latitude = 31.77122
+center_longitude = 113.74282
+zoom = 3.0
+earthquake_zoom = 30.0
+
+[colors]
+ocean = "#071521"
+land = "#263A42"
+boundary = "#78909C"
+# P wave for all events, S wave for forecasts and S wave for warnings.
+p_wave = "#A0A0A0"
+s_wave = "#FFFF00"
+s_wave_warning = "#FF0000"
+intensity_overlay_opacity = 0.72
+# Shared map colors. Intensities 2, 4-9 and 10+ use shindo 1, 2-6 weak and 7 respectively.
+shindo_1 = "#CFCFCF"
+shindo_2 = "#3FAFFF"
+shindo_3 = "#5FDF8F"
+shindo_4 = "#F7E757"
+shindo_5_weak = "#FF8F00"
+shindo_5_strong = "#FF4F00"
+shindo_6_weak = "#DF0F0F"
+shindo_6_strong = "#AF0000"
+shindo_7 = "#7F007F"
+china_intensity_1 = "#9F9F9F"
+china_intensity_3 = "#5FCFFF"
+
+[wave]
+# P/S travel times use embedded JMA2001 and IASP91 tables.
+zoom_out_distance_km = 400.0
+
+[intensity]
+# PGV amplification for Japan and the county intensity model. Taiwan uses its own PGA/PGV model.
+site_amplification = 1.5
+# Fraction of source radius growth above Mw 8.2; set to 0 to disable.
+finite_source_distance_factor = 0.25
+# Conservative correction for the approximate China attenuation model.
+china_intensity_bias = -0.5
+# Suppress the unreliable far-field intensity-I contour by default; set to 1 to show it.
+china_minimum_intensity = 2
+# Chinese county shading is a visualization approximation, not an official intensity forecast.
+
+[tsunami_flash]
+# Coastline animation in milliseconds. Set all four to 0 for steady display.
+fade_in_ms = 100
+on_ms = 3000
+fade_out_ms = 500
+off_ms = 400
+
+[kyoshin_monitor]
+# Yahoo! JAPAN / NIED live station dots. Uses the system proxy. Always off during Wolfx replay.
+enabled = true
+# Station style: mix, nied, srev
+style = "mix"
+
+[jma_flash]
+# Check JMA directly for VXSE51 every 15 seconds. Always off during replay.
+enabled = true
+
+[wolfx]
+enabled = true
+# Receive JMA tsunami snapshots over this same Wolfx connection.
+jma_tsunami_enabled = true
+# Show forecast-only coasts and details alongside advisories and warnings.
+show_tsunami_forecast = false
+websocket_url = "wss://ws-api.wolfx.jp/all_eew"
+reply_to_heartbeat = false
+# Sync to each bulletin issue time and advance at 1x between pushes. Overrides validate_alert_time.
+replay = false
+# Applies to JMA and CENC WebSocket EEW reports outside replay mode.
+validate_alert_time = true
+# Outside replay, limit validated EEW reports and initial earthquake information by age.
+max_alert_age_seconds = 300.0
+
+[simulation]
+enabled = true
+title = "F9 模拟地震预警"
+is_warning = true
+is_final = false
+serial = 1
+magnitude = 5.8
+depth_km = 10.0
+latitude = 34.6937
+longitude = 135.5023
+elapsed_seconds = 0.0
+
+[alerts]
+# Bring the main window forward on new warnings and upgrades. Sounds are independent.
+popup_on_earthquake_warning = true
+# Independent local tiers from [location]. Felt excludes strong. Pop up on entry or upgrade.
+popup_on_local_felt = false
+popup_on_local_strong = false
+popup_on_tsunami_warning = true
+focus_seconds = 5.0
+focus_transition_seconds = 1.0
+# Earthquake information display time in seconds (1-300), excluding camera transition.
+# The second duration applies while any EEW forecast or warning is active.
+information_display_seconds = 10.0
+information_display_seconds_with_active_alerts = 5.0
+# Wait for the JMA final report after each new bulletin (1-300 seconds).
+jma_final_report_timeout_seconds = 120.0
+# Start this delay after S-wave coverage and, for JMA, final report or timeout.
+event_destruction_countdown_seconds = 30.0

@@ -1,0 +1,1849 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using System.Globalization;
+using QuakeO.Configuration;
+using QuakeO.Models;
+
+namespace QuakeO.Maps;
+
+public sealed class MapCanvas : Control, IDisposable
+{
+    private const double MinimumEarthquakeZoom = 0.8;
+    private const double EarthRadiusKm = 6371.0088;
+    private const double EarthRadiusMeters = 6378137;
+    private const double EpicenterMarkerRadius = 16.5;
+    private const double WaveProgressBarWidth = 8;
+    private const double WaveProgressBarHeight = EpicenterMarkerRadius * 2;
+    private const double WaveProgressBarSpacing = 4;
+    private const double TileOverlap = 0.5;
+    private const double WaveVisibilityMarginPixels = 4;
+    private const double MaximumWaveSegmentPixels = 4;
+    private const double CacheMargin = 1.15;
+    private const int RevisionPreviewLimitMs = 120;
+    private const double RouteWidths = 3;
+    private const double RouteHeights = 1.5;
+    private static readonly int[] WaveSegmentCounts = [48, 72, 90, 120, 144, 180, 240, 360, 720];
+    private static readonly (double Sin, double Cos)[] WaveBearings = CreateWaveBearings(720);
+    private static readonly Pen EpicenterOutlinePen = new(
+        new SolidColorBrush(Color.Parse("#FFF0AA")),
+        10,
+        lineCap: PenLineCap.Round);
+    private static readonly Pen EpicenterPen = new(
+        new SolidColorBrush(Color.Parse("#E21D1D")),
+        6,
+        lineCap: PenLineCap.Round);
+    private static readonly Pen InformationEpicenterOutlinePen = new(
+        new SolidColorBrush(Color.Parse("#EAF8FF")),
+        8);
+    private static readonly Pen InformationEpicenterPen = new(
+        new SolidColorBrush(Color.Parse("#00BCD4")),
+        4);
+    private static readonly SolidColorBrush WaveProgressBackgroundBrush =
+        new(Color.Parse("#D1152028"));
+    private static readonly Pen WaveProgressBorderPen = new(
+        new SolidColorBrush(Color.Parse("#AAB8C1")),
+        1);
+    private static readonly SolidColorBrush LocationBlue = new(Color.Parse("#168BFF"));
+    private static readonly Pen LocationHalo = new(new SolidColorBrush(Color.Parse("#BD071521")), 2);
+    private static readonly Pen LocationRing = new(Brushes.White, 2);
+
+    private readonly AppSettings _settings;
+    internal TimeProvider EventClock { get; set; } = TimeProvider.System;
+    internal LocalSite? Site { get; private set; }
+    internal void ConfigureLocation(AppSettings settings)
+    {
+        if (Site?.Location == settings.Location)
+            return;
+        Site = LocalSite.Resolve(settings, _intensityLayers);
+        RefreshLocalCamera();
+        InvalidateVisual();
+    }
+    private readonly SolidColorBrush _oceanBrush;
+    private readonly SolidColorBrush _pWaveBrush;
+    private readonly SolidColorBrush _sWaveBrush;
+    private readonly SolidColorBrush _sWaveWarningBrush;
+    private readonly Pen _pWavePen;
+    private readonly Pen[] _informationEpicenterPens;
+    private VectorTileCache? _tileCache;
+    private TsunamiLayer? _tsunamiLayer;
+    private readonly KyoshinLayer _kyoshin;
+    private readonly DispatcherTimer _tsunamiWake = new();
+    private readonly System.Diagnostics.Stopwatch _tsunamiElapsed = new();
+    private bool _tsunamiFading;
+    internal IReadOnlyDictionary<string, string>? TsunamiNames => _tsunamiLayer?.Names;
+    private IntensityRegionLayer[] _intensityLayers = [];
+    private Earthquake[] _earthquakes = [];
+    private WavePathState[] _wavePathStates = [];
+    private Earthquake? _earthquake;
+    private EarthquakeInformation? _earthquakeInformation;
+    private static readonly IReadOnlyDictionary<string, byte> PendingObservations = new Dictionary<string, byte>();
+    private IReadOnlyDictionary<string, byte>? _observations;
+    internal string? FlashAreas { get; private set; }
+    private double _flashTransitionSeconds;
+    private double _waveAgeSeconds;
+    private double _zoom = 1;
+    private double _centerLatitude;
+    private double _centerLongitude;
+    private int _renderZoom;
+    private double _renderTileScale;
+    private double _renderWorldPixelSize;
+    private double _renderCenterWorldX;
+    private double _renderCenterWorldY;
+    private bool _isPickingEpicenter;
+    private CameraTransition? _cameraTransition;
+    private Rect[] _cameraPanels = [];
+    private LocalCamera? _localCamera;
+    private LocalCamera? _upcomingCamera;
+    private bool _framePending;
+    private bool _disposed;
+    private Snapshot? _background;
+    private Snapshot? _lastTransition;
+    private Earthquake? _upcomingEarthquake;
+    private Snapshot? _pendingSnapshot;
+    private Snapshot? _preview;
+    private long _revisionPreviewDeadline;
+    private int _requestedTileZoom;
+    private bool _tilesChanged;
+    private long _lastSnapshotMs;
+    private long _renderFrameCount;
+    private string _baseMapStatus = "正在读取离线矢量地图";
+
+    public string MapStatus { get; private set; } = "正在读取离线矢量地图";
+    public event Action<double, double>? EpicenterPicked;
+    public bool IsPickingEpicenter => _isPickingEpicenter;
+
+    public MapCanvas() : this(AppSettings.Load(AppContext.BaseDirectory))
+    {
+    }
+
+    public MapCanvas(AppSettings settings)
+    {
+        _settings = settings;
+        _kyoshin = new KyoshinLayer(settings.KyoshinStyle);
+        WaveTravel.WarmUp();
+        _oceanBrush = new SolidColorBrush(settings.Ocean);
+        _pWaveBrush = new SolidColorBrush(settings.PWave);
+        _sWaveBrush = new SolidColorBrush(settings.SWave);
+        _sWaveWarningBrush = new SolidColorBrush(settings.SWaveWarning);
+        _pWavePen = new Pen(_pWaveBrush, 2);
+        _informationEpicenterPens = Enumerable.Range(1, 9)
+            .Select(band => new Pen(
+                new SolidColorBrush(settings.GetIntensityColor(band)),
+                4))
+            .ToArray();
+        _zoom = settings.Zoom;
+        _centerLatitude = settings.CenterLatitude;
+        _centerLongitude = settings.CenterLongitude;
+        ClipToBounds = true;
+        _tsunamiWake.Tick += (_, _) =>
+        {
+            _tsunamiWake.Stop();
+            InvalidateVisual();
+        };
+        RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.MediumQuality);
+        LoadMap();
+        ConfigureLocation(settings);
+        SizeChanged += (_, _) =>
+        {
+            if (Site?.Location.FitStrongAlert == true)
+                RefreshLocalCamera();
+            if (CanFocusTsunami && _tsunamiLayer?.ActiveBounds is not null)
+                TransitionToIdleView(0);
+        };
+        Dispatcher.UIThread.Post(WarmDrawingResources, DispatcherPriority.Background);
+    }
+
+    private void WarmDrawingResources()
+    {
+        if (_disposed || _earthquakes.Length != 0)
+        {
+            return;
+        }
+
+        // Initialize the platform path, stroke and bitmap pipelines off-screen while idle.
+        // This must not create an event or change the active forecast.
+        using var surface = new RenderTargetBitmap(new PixelSize(32, 32));
+        var geometry = new StreamGeometry();
+        using (var path = geometry.Open())
+        {
+            path.BeginFigure(new Point(0, 0), true);
+            path.LineTo(new Point(16, 16));
+            path.LineTo(new Point(32, 0));
+            path.EndFigure(true);
+        }
+
+        using var context = surface.CreateDrawingContext();
+        context.DrawGeometry(_oceanBrush, _pWavePen, geometry);
+        context.DrawLine(EpicenterPen, default, new Point(16, 16));
+    }
+
+    public void SetEarthquake(Earthquake earthquake)
+        => SetEarthquake(earthquake, 0);
+
+    public void TransitionToEarthquake(Earthquake earthquake, double durationSeconds)
+        => SetEarthquake(earthquake, durationSeconds);
+
+    public void TransitionToEarthquakeInformation(
+        EarthquakeInformation information,
+        double durationSeconds)
+    {
+        if (_cameraTransition is not null)
+        {
+            AdvanceCameraTransition(DateTimeOffset.UtcNow);
+        }
+
+        // Active alerts are already drawn from the current list. While information
+        // has focus, do not also draw an old alert instance after a revision.
+        _earthquake = null;
+        _earthquakeInformation = information;
+        SetObservations(information.IsJmaIntensityReport ? information.Observations ?? PendingObservations : null);
+        FlashAreas = null;
+        if (information.IsJmaFlash)
+        {
+            // Stay at the current camera until the observation areas are available.
+            _cameraTransition = null;
+            _upcomingEarthquake = null;
+            _flashTransitionSeconds = durationSeconds;
+            FocusFlashAreas();
+        }
+        else
+        {
+            StartCameraTransition(information.Latitude, information.Longitude, _settings.EarthquakeZoom,
+                durationSeconds, followEarthquakeZoom: false);
+        }
+        UpdateMapStatus();
+        InvalidateVisual();
+    }
+
+    internal bool ShowObservations(EarthquakeInformation info, IReadOnlyDictionary<string, byte> observations)
+    {
+        if (!ReferenceEquals(_earthquakeInformation, info) || !info.IsJmaIntensityReport)
+            return false;
+        SetObservations(observations);
+        if (info.IsJmaFlash && FlashAreas is null)
+            FocusFlashAreas();
+        UpdateMapStatus();
+        InvalidateVisual();
+        return _intensityLayers.Any(l => l.Scale == IntensityRegionScale.JapanShindo && l.BandCount > 0);
+    }
+
+    private void FocusFlashAreas()
+    {
+        var japan = _intensityLayers.FirstOrDefault(l => l.Scale == IntensityRegionScale.JapanShindo);
+        if (japan?.GetFlashFocus(Bounds.Size) is not { } focus)
+            return;
+        FlashAreas = focus.Areas;
+        StartCameraTransition(focus.Latitude, focus.Longitude, focus.Zoom, _flashTransitionSeconds,
+            followEarthquakeZoom: false);
+    }
+
+    private void SetObservations(IReadOnlyDictionary<string, byte>? observations)
+    {
+        if (observations is null)
+            FlashAreas = null;
+        if (ReferenceEquals(_observations, observations))
+            return;
+        _observations = observations;
+        UpdateIntensityLayers(japanOnly: true);
+    }
+
+    private bool CanFocusTsunami => _earthquakes.Length == 0 && _earthquakeInformation is null &&
+                                    Bounds.Width > 0 && Bounds.Height > 0;
+
+    public void TransitionToIdleView(double durationSeconds)
+    {
+        if (_cameraTransition is not null)
+        {
+            AdvanceCameraTransition(DateTimeOffset.UtcNow);
+        }
+
+        _earthquake = null;
+        _earthquakeInformation = null;
+        SetObservations(null);
+        _waveAgeSeconds = 0;
+        var (latitude, longitude, zoom) = CanFocusTsunami && _tsunamiLayer?.ActiveBounds is { } coast
+            ? TsunamiLayer.GetFocus(coast, Bounds.Size)
+            : (_settings.CenterLatitude, _settings.CenterLongitude, _settings.Zoom);
+        StartCameraTransition(latitude, longitude, zoom, durationSeconds, followEarthquakeZoom: false);
+        UpdateMapStatus();
+        InvalidateVisual();
+    }
+
+    public bool IsCameraTransitioning => _cameraTransition is not null;
+
+    internal void PrepareTransitionTo(Earthquake earthquake)
+    {
+        if (ReferenceEquals(_upcomingEarthquake, earthquake))
+            return;
+        _upcomingEarthquake = earthquake;
+        _upcomingCamera = FitLocalCamera(earthquake);
+    }
+
+    internal void SetCameraPanels(ReadOnlySpan<Rect> panels)
+    {
+        if (panels.SequenceEqual(_cameraPanels))
+            return;
+        _cameraPanels = panels.ToArray();
+        RefreshLocalCamera();
+    }
+
+    private LocalCamera? FitLocalCamera(Earthquake? quake)
+    {
+        if (quake is null || Site is not { Location.FitStrongAlert: true } site ||
+            Bounds.Width <= 0 || Bounds.Height <= 0 || site.Estimate(quake) is not { Strong: true })
+            return null;
+        return LocalCamera.Fit(quake, site.Location, Bounds.Size, _settings.EarthquakeZoom, _cameraPanels);
+    }
+
+    private void RefreshLocalCamera()
+    {
+        var previous = _localCamera;
+        _localCamera = FitLocalCamera(_earthquake);
+        _upcomingCamera = FitLocalCamera(_upcomingEarthquake);
+        if (previous == _localCamera || _earthquake is null || _cameraTransition is not null)
+            return;
+        (_centerLatitude, _centerLongitude, _zoom) = EarthquakeTarget(_earthquake, _waveAgeSeconds,
+            _localCamera, _centerLongitude);
+        InvalidateVisual();
+    }
+
+    public long ConsumeRenderedFrameCount()
+        => Interlocked.Exchange(ref _renderFrameCount, 0);
+
+    private void SetEarthquake(Earthquake earthquake, double transitionDurationSeconds)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (_cameraTransition is not null)
+        {
+            AdvanceCameraTransition(now);
+        }
+
+        _earthquake = earthquake;
+        _earthquakeInformation = null;
+        SetObservations(null);
+        if (!_earthquakes.Contains(earthquake))
+        {
+            _earthquakes = [.. _earthquakes, earthquake];
+            UpdateWavePathStates();
+            UpdateIntensityLayers();
+        }
+
+        _waveAgeSeconds = Math.Max(0, (EventClock.GetUtcNow() - earthquake.OriginTimeUtc).TotalSeconds);
+        _localCamera = FitLocalCamera(earthquake);
+        var target = EarthquakeTarget(earthquake, _waveAgeSeconds, _localCamera, _centerLongitude);
+        StartCameraTransition(
+            target.Latitude,
+            target.Longitude,
+            target.Zoom,
+            transitionDurationSeconds,
+            followEarthquakeZoom: true);
+
+        UpdateMapStatus();
+        InvalidateVisual();
+    }
+
+    public void SetEarthquakes(IReadOnlyList<Earthquake> earthquakes)
+    {
+        _upcomingEarthquake = null;
+        var forecastInputsChanged = ForecastInputsChanged(_earthquakes, earthquakes);
+        var revision = forecastInputsChanged && SameEpicenters(_earthquakes, earthquakes);
+        _earthquakes = earthquakes.ToArray();
+        UpdateWavePathStates();
+        if (forecastInputsChanged)
+        {
+            UpdateIntensityLayers(revision);
+        }
+
+        UpdateMapStatus();
+        InvalidateVisual();
+    }
+
+    internal (IntensityRegionScale Scale, int Band)? GetSimulationPeak(int index)
+    {
+        if ((uint)index >= (uint)_earthquakes.Length || _earthquakes[index].Source != EarthquakeSource.Simulation)
+            return null;
+
+        // Select the nearest mapped region rather than comparing unlike national scales.
+        var nearest = double.PositiveInfinity;
+        (IntensityRegionScale, int)? result = null;
+        foreach (var layer in _intensityLayers)
+        {
+            var (distance, band) = layer.GetEventPeak(index);
+            if (distance < nearest)
+            {
+                nearest = distance;
+                result = (layer.Scale, band);
+            }
+        }
+        return result;
+    }
+
+    public double? GetMaximumAffectedRegionDistanceKm(Earthquake earthquake)
+    {
+        double? maximum = null;
+        foreach (var layer in _intensityLayers)
+        {
+            if (layer.GetMaximumAffectedRegionDistanceKm(earthquake) is double distance)
+            {
+                maximum = Math.Max(maximum ?? 0, distance);
+            }
+        }
+        return maximum;
+    }
+
+    public void ClearFocusedEarthquake()
+    {
+        _earthquake = null;
+        _waveAgeSeconds = 0;
+        UpdateMapStatus();
+        InvalidateVisual();
+    }
+
+    public void ClearEarthquake()
+    {
+        _earthquakes = [];
+        _wavePathStates = [];
+        UpdateIntensityLayers();
+        TransitionToIdleView(_tsunamiLayer?.ActiveBounds is null ? 0 : _settings.EarthquakeFocusTransitionSeconds);
+    }
+
+    public void BeginEpicenterPicking()
+    {
+        _isPickingEpicenter = true;
+        Cursor = new Cursor(StandardCursorType.Cross);
+        InvalidateVisual();
+    }
+
+    public void CancelEpicenterPicking()
+    {
+        _isPickingEpicenter = false;
+        Cursor = null;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        if (_isPickingEpicenter &&
+            _renderWorldPixelSize > 0 &&
+            _renderTileScale > 0)
+        {
+            var position = e.GetPosition(this);
+            var worldX = _renderCenterWorldX +
+                         (position.X - Bounds.Width / 2) / _renderTileScale;
+            var worldY = Math.Clamp(
+                _renderCenterWorldY + (position.Y - Bounds.Height / 2) / _renderTileScale,
+                0,
+                _renderWorldPixelSize);
+            var longitude = worldX / _renderWorldPixelSize * 360 - 180;
+            longitude = (longitude + 180) % 360;
+            if (longitude < 0)
+            {
+                longitude += 360;
+            }
+
+            longitude -= 180;
+            var mercatorY = Math.PI * (1 - 2 * worldY / _renderWorldPixelSize);
+            var latitude = Math.Atan(Math.Sinh(mercatorY)) * 180 / Math.PI;
+
+            _isPickingEpicenter = false;
+            Cursor = null;
+            EpicenterPicked?.Invoke(latitude, longitude);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        base.OnPointerPressed(e);
+    }
+
+    public string GetWaveStatus()
+    {
+        if (_earthquake is null)
+        {
+            return "等待地震信息";
+        }
+
+        var ageSeconds = Math.Max(0, (EventClock.GetUtcNow() - _earthquake.OriginTimeUtc).TotalSeconds);
+        return $"P 波 {FormatWaveStatus(WaveTravel.For(_earthquake, true), ageSeconds)}  ·  " +
+               $"S 波 {FormatWaveStatus(WaveTravel.For(_earthquake, false), ageSeconds)}";
+    }
+
+    private void Advance(TimeSpan timestamp)
+    {
+        _framePending = false;
+        if (_disposed)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var cameraWasTransitioning = _cameraTransition is not null;
+        if (_earthquake is not null)
+        {
+            _waveAgeSeconds = Math.Max(0, (EventClock.GetUtcNow() - _earthquake.OriginTimeUtc).TotalSeconds);
+        }
+
+        if (_cameraTransition is not null)
+        {
+            AdvanceCameraTransition(now);
+        }
+        else if (_earthquake is not null && _earthquakeInformation is null)
+        {
+            (_centerLatitude, _centerLongitude, _zoom) = EarthquakeTarget(
+                _earthquake, _waveAgeSeconds, _localCamera, _centerLongitude);
+        }
+
+        if (_tsunamiFading ||
+            _earthquake is not null ||
+            _cameraTransition is not null ||
+            cameraWasTransitioning ||
+            _pendingSnapshot is not null ||
+            _earthquakes.Length > 0)
+        {
+            InvalidateVisual();
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _tsunamiWake.Stop();
+        ReleaseBackground();
+        _tsunamiLayer?.Dispose();
+        _tileCache?.Dispose();
+    }
+
+    private void RequestNextFrame()
+    {
+        if (!_framePending && (_tsunamiFading || _pendingSnapshot is not null || _cameraTransition is not null ||
+            _earthquake is not null || _earthquakes.Length > 0) && TopLevel.GetTopLevel(this) is { } host)
+        {
+            _framePending = true;
+            host.RequestAnimationFrame(Advance);
+        }
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        if (_settings.ShowFps)
+            Interlocked.Increment(ref _renderFrameCount);
+        base.Render(context);
+        if (_disposed)
+        {
+            return;
+        }
+
+        context.DrawRectangle(_oceanBrush, null, new Rect(Bounds.Size));
+
+        if (_tileCache is null || Bounds.Width <= 0 || Bounds.Height <= 0)
+        {
+            DrawMapPlaceholder(context);
+            RequestNextFrame();
+            return;
+        }
+
+        var zoomLevel = Math.Clamp(
+            Math.Log2(Bounds.Width * _zoom / VectorTileCache.TileSize),
+            0,
+            19);
+        _renderZoom = (int)(_cameraTransition is null ? Math.Ceiling(zoomLevel) : Math.Round(zoomLevel));
+        // Avoid cycling visible tiles out of the LRU on large displays.
+        while (_renderZoom > 0)
+        {
+            var tilesPerPixel = CacheMargin * Math.Pow(2, _renderZoom - zoomLevel) / VectorTileCache.TileSize;
+            if ((Bounds.Width * tilesPerPixel + 2) * (Bounds.Height * tilesPerPixel + 2) <= VectorTileCache.MaximumCachedBitmaps)
+            {
+                break;
+            }
+            _renderZoom--;
+        }
+        _renderTileScale = Math.Pow(2, zoomLevel - _renderZoom);
+
+        var matrixSize = 1 << _renderZoom;
+        var worldPixelSize = (double)VectorTileCache.TileSize * matrixSize;
+        _renderWorldPixelSize = worldPixelSize;
+        _renderCenterWorldX = (_centerLongitude + 180) / 360 * worldPixelSize;
+        _renderCenterWorldY = GetWorldPixelY(_centerLatitude, worldPixelSize);
+
+        DrawBackground(context);
+        _kyoshin.Draw(context, Bounds.Size, _renderCenterWorldX / worldPixelSize,
+            _renderCenterWorldY / worldPixelSize, worldPixelSize * _renderTileScale);
+        DrawTsunami(context, worldPixelSize);
+        RequestNextFrame();
+
+        var now = EventClock.GetUtcNow();
+        var isEpicenterRedVisible = IsEpicenterRedVisible(now);
+        var viewportAngularRadius = GetViewportAngularRadius();
+        foreach (var wavePathState in _wavePathStates)
+        {
+            DrawWave(context, wavePathState, now, viewportAngularRadius);
+        }
+
+        foreach (var earthquake in _earthquakes)
+        {
+            if (!ReferenceEquals(earthquake, _earthquake))
+            {
+                DrawEpicenter(context, earthquake, isEpicenterRedVisible, now);
+            }
+        }
+
+        if (_earthquake is not null)
+        {
+            DrawEpicenter(context, _earthquake, isEpicenterRedVisible, now);
+        }
+
+        if (_earthquakeInformation is { IsJmaFlash: false })
+        {
+            DrawInformationEpicenter(context, _earthquakeInformation);
+        }
+
+        if (Site?.Location is { } location)
+        {
+            var point = WorldToScreen(location.Longitude, location.Latitude);
+            context.DrawEllipse(null, LocationHalo, point, 8, 8);
+            context.DrawEllipse(LocationBlue, LocationRing, point, 6, 6);
+        }
+    }
+
+    private readonly record struct TileView(int Zoom, double Scale, double X, double Y);
+
+    private sealed class Snapshot(RenderTargetBitmap bitmap, TileView tiles, Point center, double scale,
+        Size viewport, double dpi, bool moving)
+    {
+        public readonly RenderTargetBitmap Bitmap = bitmap;
+        public readonly TileView Tiles = tiles;
+        public readonly Point Center = center;
+        public readonly double Scale = scale;
+        public readonly Size Viewport = viewport;
+        public readonly double Dpi = dpi;
+        public readonly bool Moving = moving;
+        public bool BaseOnly;
+        public bool Complete = true;
+        public bool Ready;
+        public bool TilesDone;
+        public int NextTile;
+        public int NextLayer;
+        public int NextBand;
+        public bool HasAncestorTiles;
+        public HashSet<(int X, int Y)>? Gaps;
+        public HashSet<(int X, int Y)>? RetryGaps;
+        public long Deadline;
+        public bool Expired => System.Diagnostics.Stopwatch.GetTimestamp() >= Deadline;
+
+        public Rect Crop(Point current, double currentScale, Size size)
+        {
+            var offset = (current - Center) * Scale;
+            return new Rect(Bitmap.Size).CenterRect(new Rect(size * (Scale / currentScale)))
+                .Translate(new Vector(offset.X, offset.Y));
+        }
+    }
+
+    private bool DrawTiles(DrawingContext? context, Size viewport, TileView view, Snapshot? job = null,
+        HashSet<(int X, int Y)>? gapsOnly = null)
+    {
+        var complete = job?.Complete ?? true;
+        var index = 0;
+        var halfWidthInTilePixels = viewport.Width / (2 * view.Scale);
+        var halfHeightInTilePixels = viewport.Height / (2 * view.Scale);
+        var firstTileX = (int)Math.Floor((view.X - halfWidthInTilePixels) / VectorTileCache.TileSize);
+        var lastTileX = (int)Math.Floor((view.X + halfWidthInTilePixels) / VectorTileCache.TileSize);
+        var firstTileY = Math.Max(0, (int)Math.Floor((view.Y - halfHeightInTilePixels) / VectorTileCache.TileSize));
+        var lastTileY = Math.Min((1 << view.Zoom) - 1, (int)Math.Floor((view.Y + halfHeightInTilePixels) / VectorTileCache.TileSize));
+
+        for (var tileX = firstTileX; tileX <= lastTileX; tileX++)
+        {
+            for (var tileY = firstTileY; tileY <= lastTileY; tileY++)
+            {
+                if (gapsOnly is not null && !gapsOnly.Contains((tileX, tileY)))
+                    continue;
+                if (job is not null)
+                {
+                    if (index++ < job.NextTile)
+                    {
+                        continue;
+                    }
+
+                    // Commit at least one tile even when allocating and clearing the
+                    // render target consumed the first frame's whole budget.
+                    if (job.NextTile != 0 && job.Expired)
+                    {
+                        job.Complete = complete;
+                        return false;
+                    }
+                    job.NextTile++;
+                }
+
+                var tile = _tileCache!.GetTile(view.Zoom, tileX, tileY);
+                if (context is null)
+                {
+                    complete &= tile is not null;
+                    continue;
+                }
+
+                var source = new Rect(0, 0, VectorTileCache.TileSize, VectorTileCache.TileSize);
+                if (tile is null)
+                {
+                    // Use the matching quadrant of a resident ancestor until the exact tile arrives.
+                    complete = false;
+                    for (var level = 1; level <= Math.Min(3, view.Zoom); level++)
+                    {
+                        tile = _tileCache.GetTile(view.Zoom - level, tileX >> level, tileY >> level, cacheOnly: true);
+                        if (tile is null)
+                        {
+                            continue;
+                        }
+
+                        var mask = (1 << level) - 1;
+                        var side = VectorTileCache.TileSize >> level;
+                        if (job is not null)
+                            job.HasAncestorTiles = true;
+                        source = new Rect((tileX & mask) * side, (tileY & mask) * side, side, side);
+                        break;
+                    }
+                    if (tile is null)
+                    {
+                        if (job is not null)
+                            (job.Gaps ??= []).Add((tileX, tileY));
+                        continue;
+                    }
+                }
+
+                var left = viewport.Width / 2 +
+                           (tileX * VectorTileCache.TileSize - view.X) * view.Scale;
+                var top = viewport.Height / 2 +
+                          (tileY * VectorTileCache.TileSize - view.Y) * view.Scale;
+                var size = VectorTileCache.TileSize * view.Scale;
+                context.DrawImage(
+                    tile,
+                    source,
+                    new Rect(
+                        left - TileOverlap,
+                        top - TileOverlap,
+                        size + TileOverlap * 2,
+                        size + TileOverlap * 2));
+            }
+        }
+        if (job is not null)
+        {
+            job.Complete = complete;
+            job.TilesDone = true;
+        }
+        return complete;
+    }
+
+    private bool AdvanceSnapshot(Snapshot job, int budgetMs, long startedAt)
+    {
+        job.Deadline = startedAt + System.Diagnostics.Stopwatch.Frequency * budgetMs / 1000;
+        // Never retain an open drawing context across frames. Preserve completed work on resume.
+        using var target = job.Bitmap.CreateDrawingContext(clear: job.NextTile == 0 && !job.TilesDone);
+        using var options = target.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality });
+        var size = job.Bitmap.Size;
+        var view = job.Tiles;
+        if (!job.TilesDone && job.RetryGaps is null)
+        {
+            DrawTiles(target, size, view, job);
+            if (!job.TilesDone)
+            {
+                return false;
+            }
+        }
+
+        while (job.NextLayer < _intensityLayers.Length)
+        {
+            var layer = _intensityLayers[job.NextLayer];
+            while (job.NextBand < layer.BandCount)
+            {
+                if (job.Expired)
+                {
+                    return false;
+                }
+                layer.Render(target, size, view.Zoom, view.Scale, view.X, view.Y, job.NextBand);
+                job.NextBand++;
+            }
+            job.NextLayer++;
+            job.NextBand = 0;
+        }
+        // On cold startup many tiles arrive while the forecast is being painted.
+        // Give those holes one budgeted pass behind the finished layers before
+        // publishing, so the same tiles need not be drawn on every following frame.
+        if (job.Gaps is not null && job.RetryGaps is null)
+        {
+            job.RetryGaps = job.Gaps;
+            job.Gaps = null;
+            job.NextTile = 0;
+        }
+        if (job.RetryGaps is { } retry)
+        {
+            if (job.Expired)
+                return false;
+            using var behind = target.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.DestinationOver });
+            job.TilesDone = false;
+            DrawTiles(target, size, view, job, retry);
+            if (!job.TilesDone)
+                return false;
+            job.RetryGaps = null;
+            job.Complete = job.Gaps is null && !job.HasAncestorTiles;
+        }
+        job.Ready = true;
+        return true;
+    }
+
+    private (Point Center, double Scale) GetTransitionTarget(CameraTransition transition)
+    {
+        var (latitude, longitude, zoom) = TransitionDestination(transition);
+        var center = new Point((longitude + 180) / 360, GetWorldPixelY(latitude, 1));
+        return (center, Math.Max(VectorTileCache.TileSize, Bounds.Width * zoom));
+    }
+
+    private Snapshot CreateSnapshot(TileView view, Point center, double scale, double dpi, bool idle,
+        (Point Center, double Scale)? destination = null)
+    {
+        var size = Bounds.Size * CacheMargin;
+        var density = dpi;
+        if (destination is { } route)
+        {
+            // Cover the path ahead in normalized Mercator coordinates. Limit the lookahead
+            // for long flights and extreme zooms to keep both resolution and memory bounded.
+            var (target, targetScale) = route;
+            scale = Math.Clamp(targetScale, scale / 1.6, scale);
+            var delta = (target - center) * scale;
+            var dx = Math.Clamp(delta.X, -Bounds.Width * RouteWidths, Bounds.Width * RouteWidths);
+            var dy = Math.Clamp(delta.Y, -Bounds.Height * RouteHeights, Bounds.Height * RouteHeights);
+            center += new Vector(dx / (2 * scale), dy / (2 * scale));
+            size = new Size(size.Width + Math.Abs(dx), size.Height + Math.Abs(dy));
+            density = Math.Min(dpi * 0.8, Math.Sqrt(2_500_000 / (size.Width * size.Height)));
+
+            var zoomLevel = Math.Clamp(
+                (int)Math.Round(Math.Log2(scale * density / VectorTileCache.TileSize)), 0, view.Zoom);
+            var world = (double)VectorTileCache.TileSize * (1 << zoomLevel);
+            view = new TileView(zoomLevel, scale / world, center.X * world, center.Y * world);
+            // Queue the entire corridor before the incremental drawing pass reaches it.
+            DrawTiles(null, size, view);
+        }
+
+        density = Math.Min(density, Math.Sqrt(9_000_000 / (size.Width * size.Height)));
+        var bitmap = new RenderTargetBitmap(PixelSize.FromSize(size, density), new Vector(96 * density, 96 * density));
+        return new Snapshot(bitmap, view, center, scale, Bounds.Size, dpi, destination.HasValue) { BaseOnly = idle };
+    }
+
+    private bool CoversRoute(Snapshot snapshot, Point center, double scale, Point target, double targetScale, double dpi)
+    {
+        var area = new Rect(snapshot.Bitmap.Size);
+        return snapshot.Viewport == Bounds.Size && snapshot.Dpi == dpi &&
+               Math.Max(targetScale, scale) <= snapshot.Scale * 1.6 &&
+               area.Contains(snapshot.Crop(center, scale, Bounds.Size)) &&
+               area.Contains(snapshot.Crop(target, targetScale, Bounds.Size));
+    }
+
+    private void PrepareNextSnapshot(Earthquake next, TileView view, Point center, double scale, double dpi)
+    {
+        var age = Math.Max(0, (EventClock.GetUtcNow() - next.OriginTimeUtc).TotalSeconds);
+        var (latitude, longitude, zoom) = EarthquakeTarget(next, age, _upcomingCamera, _centerLongitude);
+        var target = new Point((longitude + 180) / 360, GetWorldPixelY(latitude, 1));
+        var targetScale = Math.Max(VectorTileCache.TileSize, Bounds.Width * zoom);
+        if (_lastTransition is not { } job || !CoversRoute(job, center, scale, target, targetScale, dpi))
+        {
+            // Avoid repeatedly preparing a route that cannot fit the bounded motion bitmap.
+            var smaller = Math.Min(scale, targetScale);
+            var delta = (target - center) * smaller;
+            if (Math.Max(scale, targetScale) > smaller * 1.6 ||
+                Math.Abs(delta.X) > Bounds.Width * RouteWidths || Math.Abs(delta.Y) > Bounds.Height * RouteHeights)
+            {
+                return;
+            }
+            _lastTransition?.Bitmap.Dispose();
+            _lastTransition = CreateSnapshot(view, center, scale, dpi, false, (target, targetScale));
+            return;
+        }
+
+        // Keep the current map visible. Do not bake missing tiles into a future frame.
+        if (job.Ready || (job.NextTile == 0 && !DrawTiles(null, job.Bitmap.Size, job.Tiles)))
+        {
+            return;
+        }
+        if (AdvanceSnapshot(job, 2, System.Diagnostics.Stopwatch.GetTimestamp()) && !job.Complete)
+        {
+            job.Bitmap.Dispose();
+            _lastTransition = null;
+        }
+    }
+
+    private void DrawBackground(DrawingContext context)
+    {
+        var moving = _cameraTransition is not null;
+        var view = new TileView(_renderZoom, _renderTileScale, _renderCenterWorldX, _renderCenterWorldY);
+        var idle = !moving && _earthquakes.Length == 0 && _observations is not { Count: > 0 };
+        var dpi = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var center = new Point(view.X / _renderWorldPixelSize, view.Y / _renderWorldPixelSize);
+        var scale = _renderWorldPixelSize * view.Scale;
+        // Prepared and reverse routes share one slot. Only publish a finished map
+        // after checking both endpoints against the actual camera and zoom.
+        if (_cameraTransition is { } transition && _background is not { Moving: true } &&
+            _lastTransition is { Complete: true } cached)
+        {
+            var (target, targetScale) = GetTransitionTarget(transition);
+            if (CoversRoute(cached, center, scale, target, targetScale, dpi))
+            {
+                _lastTransition = null;
+                _pendingSnapshot?.Bitmap.Dispose();
+                _pendingSnapshot = null;
+                if (cached.Ready)
+                {
+                    _background?.Bitmap.Dispose();
+                    _background = cached;
+                }
+                else
+                {
+                    // A switch can arrive before prefetch has finished. Continue the
+                    // same job without publishing any of its partially painted layers.
+                    _pendingSnapshot = cached;
+                }
+            }
+        }
+        var ratio = _background is null ? 1 : scale / _background.Scale;
+        var source = _background?.Crop(center, scale, Bounds.Size) ?? default;
+        var covered = _background is not null && new Rect(_background.Bitmap.Size).Contains(source);
+        var refresh = _background is { Complete: false } && _tilesChanged &&
+                      (idle || Environment.TickCount64 - _lastSnapshotMs >= 100);
+        if (moving && covered && _requestedTileZoom != view.Zoom)
+        {
+            DrawTiles(null, Bounds.Size * CacheMargin, view);
+            _requestedTileZoom = view.Zoom;
+        }
+
+        if (_pendingSnapshot is { } pending && (pending.BaseOnly != idle || pending.Moving != moving ||
+            pending.Viewport != Bounds.Size || pending.Dpi != dpi ||
+            !new Rect(pending.Bitmap.Size).Contains(pending.Crop(center, scale, Bounds.Size))))
+        {
+            pending.Bitmap.Dispose();
+            _pendingSnapshot = null;
+        }
+
+        // Include allocation and the first clear in the budget when returning to full resolution.
+        var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_pendingSnapshot is null && (!covered || refresh || _background!.BaseOnly != idle ||
+            _background.Viewport != Bounds.Size ||
+            _background.Dpi != dpi || _background.Moving != moving || ratio < 0.92 || ratio > (moving ? 1.6 : 1.05)))
+        {
+            // Wait for the visible tiles before warming the default view. Tile arrivals
+            // trigger redraws, so a cold disk cache needs no polling or repeated allocation.
+            var drawDefaultView = idle && !covered;
+            if (drawDefaultView && !DrawTiles(context, Bounds.Size, view))
+            {
+                return;
+            }
+            _tilesChanged = false;
+            _pendingSnapshot = CreateSnapshot(view, center, scale, dpi, idle,
+                _cameraTransition is { } camera ? GetTransitionTarget(camera) : null);
+            if (drawDefaultView)
+            {
+                return;
+            }
+        }
+
+        if (_pendingSnapshot is null && !moving && _upcomingEarthquake is { } upcoming)
+        {
+            PrepareNextSnapshot(upcoming, view, center, scale, dpi);
+        }
+
+        // Keep the complete transition image while the destination tiles arrive.
+        var settling = covered && !moving && _background is { Moving: true, Complete: true };
+        if (_pendingSnapshot is { } next &&
+            (!settling || next.NextTile != 0 || DrawTiles(null, next.Bitmap.Size, next.Tiles)) &&
+            AdvanceSnapshot(next, covered ? 2 : 3, startedAt))
+        {
+            if (!moving && _background is { Moving: true, Complete: true } previous)
+            {
+                _lastTransition?.Bitmap.Dispose();
+                _lastTransition = previous;
+            }
+            else
+            {
+                _background?.Bitmap.Dispose();
+            }
+            _background = next;
+            _pendingSnapshot = null;
+            _lastSnapshotMs = Environment.TickCount64;
+            source = next.Crop(center, scale, Bounds.Size);
+            covered = true;
+        }
+        if (!idle && (!covered || _background!.BaseOnly) && _pendingSnapshot is { } pendingView &&
+            _intensityLayers.Any(layer => layer.BandCount > 0))
+        {
+            DrawPreview(context, pendingView, center, scale);
+            return;
+        }
+        ClearPreview();
+
+        if (!covered)
+        {
+            using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality }))
+            {
+                DrawTiles(context, Bounds.Size, view);
+            }
+            return;
+        }
+
+        DrawSnapshot(context, _background!, source, center, scale);
+    }
+
+    private void DrawSnapshot(DrawingContext context, Snapshot snapshot, Rect source, Point center, double scale)
+    {
+        // Bilinear filtering avoids building mipmaps for a changing crop.
+        using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality }))
+        {
+            // Fill transparent gaps from newly arrived tiles, underneath the forecast.
+            // Never modify an image that may still be in use by the compositor.
+            if (snapshot.Gaps is { } gaps)
+            {
+                var zoom = snapshot.Tiles.Zoom;
+                var world = (double)VectorTileCache.TileSize * (1 << zoom);
+                DrawTiles(context, Bounds.Size,
+                    new TileView(zoom, scale / world, center.X * world, center.Y * world), gapsOnly: gaps);
+            }
+
+            // Crop and marker projection use DIPs. DrawImage reads its source in bitmap
+            // pixels, including when motion downsampling or display scaling changes DPI.
+            var bitmap = snapshot.Bitmap;
+            var scaleX = bitmap.PixelSize.Width / bitmap.Size.Width;
+            var scaleY = bitmap.PixelSize.Height / bitmap.Size.Height;
+            var pixels = new Rect(source.X * scaleX, source.Y * scaleY,
+                source.Width * scaleX, source.Height * scaleY);
+            context.DrawImage(bitmap, pixels, new Rect(Bounds.Size));
+        }
+    }
+
+    private void DrawPreview(DrawingContext context, Snapshot job, Point center, double scale)
+    {
+        // When the camera outruns the last complete map, keep the whole forecast
+        // visible while building the full-detail snapshot over multiple frames.
+        if (_preview is not { } preview ||
+            (_revisionPreviewDeadline != 0 && Environment.TickCount64 >= _revisionPreviewDeadline) ||
+            preview.Viewport != Bounds.Size || preview.Dpi != job.Dpi ||
+            job.Scale > preview.Scale * 1.6 ||
+            !new Rect(preview.Bitmap.Size).Contains(preview.Crop(center, scale, Bounds.Size)))
+        {
+            ClearPreview();
+            var size = job.Bitmap.Size;
+            var density = Math.Min(Math.Min(job.Dpi * 0.65, 0.9), Math.Sqrt(1_600_000 / (size.Width * size.Height)));
+            var bitmap = new RenderTargetBitmap(PixelSize.FromSize(size, density), new Vector(96 * density, 96 * density));
+            var view = job.Tiles;
+            preview = new Snapshot(bitmap, view, job.Center, job.Scale, Bounds.Size, job.Dpi, job.Moving)
+            {
+                Deadline = long.MaxValue
+            };
+            _preview = preview;
+            using var target = bitmap.CreateDrawingContext();
+            using var options = target.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality });
+            DrawTiles(target, bitmap.Size, view, preview);
+            foreach (var layer in _intensityLayers)
+            {
+                layer.Render(target, bitmap.Size, view.Zoom, view.Scale, view.X, view.Y, previewDensity: density);
+            }
+        }
+        DrawSnapshot(context, preview, preview.Crop(center, scale, Bounds.Size), center, scale);
+    }
+
+    private void ClearPreview()
+    {
+        _preview?.Bitmap.Dispose();
+        _preview = null;
+        _revisionPreviewDeadline = 0;
+    }
+
+    private void ReleaseBackground(bool keepBaseMap = false, bool revision = false)
+    {
+        _upcomingEarthquake = null;
+        // For a magnitude/depth revision, use the last fully drawn map as the
+        // interim preview. DrawPreview crops it using the current camera on every
+        // frame. Never extend its lifetime across a stream of rapid revisions.
+        if (revision && _background is { BaseOnly: false, Ready: true } previous)
+        {
+            ClearPreview();
+            _preview = previous;
+            _background = null;
+        }
+        if (!revision)
+            ClearPreview();
+        else if (_preview is not null && _revisionPreviewDeadline == 0)
+            _revisionPreviewDeadline = Environment.TickCount64 + RevisionPreviewLimitMs;
+        _lastTransition?.Bitmap.Dispose();
+        _lastTransition = null;
+        if (!keepBaseMap || _background is not { BaseOnly: true })
+        {
+            _background?.Bitmap.Dispose();
+            _background = null;
+        }
+        _pendingSnapshot?.Bitmap.Dispose();
+        _pendingSnapshot = null;
+    }
+
+    private void StartCameraTransition(
+        double latitude,
+        double longitude,
+        double targetZoom,
+        double durationSeconds,
+        bool followEarthquakeZoom)
+    {
+        var targetLatitude = Math.Clamp(latitude, -85.0511287798066, 85.0511287798066);
+        _upcomingEarthquake = null;
+        var targetLongitude = _centerLongitude +
+                              Math.IEEERemainder(longitude - _centerLongitude, 360);
+        if (durationSeconds > 0)
+        {
+            _cameraTransition = new CameraTransition(
+                _centerLatitude,
+                _centerLongitude,
+                _zoom,
+                targetLatitude,
+                targetLongitude,
+                targetZoom,
+                followEarthquakeZoom,
+                DateTimeOffset.UtcNow,
+                durationSeconds);
+        }
+        else
+        {
+            _cameraTransition = null;
+            _centerLatitude = targetLatitude;
+            _centerLongitude = targetLongitude;
+            _zoom = targetZoom;
+        }
+    }
+
+    private (double Latitude, double Longitude, double Zoom) TransitionDestination(CameraTransition transition)
+        => transition.FollowEarthquakeZoom && _earthquake is not null
+            ? EarthquakeTarget(_earthquake, _waveAgeSeconds, _localCamera, transition.StartLongitude)
+            : (transition.TargetLatitude, transition.TargetLongitude, transition.TargetZoom);
+
+    private (double Latitude, double Longitude, double Zoom) EarthquakeTarget(
+        Earthquake quake, double age, LocalCamera? frame, double nearLongitude)
+    {
+        var waveZoom = GetEarthquakeZoom(quake, age);
+        var (lat, lon, zoom) = frame?.Target(Bounds.Width, waveZoom)
+            ?? (quake.Latitude, quake.Longitude, waveZoom);
+        return (Math.Clamp(lat, -85.0511287798066, 85.0511287798066),
+            nearLongitude + Math.IEEERemainder(lon - nearLongitude, 360), zoom);
+    }
+
+    private double GetEarthquakeZoom(Earthquake earthquake, double ageSeconds)
+    {
+        var pRadiusKm = WaveTravel.For(earthquake, true).Radius(ageSeconds) ?? 0;
+        var sRadiusKm = WaveTravel.For(earthquake, false).Radius(ageSeconds) ?? 0;
+        var maximumWaveRadiusKm = Math.Max(pRadiusKm, sRadiusKm);
+        return Math.Max(
+            Math.Min(MinimumEarthquakeZoom, _settings.EarthquakeZoom),
+            _settings.EarthquakeZoom / (1 + maximumWaveRadiusKm / _settings.WaveZoomOutDistanceKm));
+    }
+
+    private void UpdateWavePathStates()
+    {
+        var states = new WavePathState[_earthquakes.Length * 2];
+        for (var i = 0; i < _earthquakes.Length; i++)
+        {
+            var earthquake = _earthquakes[i];
+            // P and S always travel as a pair. A revision can reuse their paths
+            // only when both the origin and the travel-time inputs still match.
+            for (var j = 0; j < _wavePathStates.Length; j += 2)
+            {
+                var previous = _wavePathStates[j].Earthquake;
+                if (previous.OriginTimeUtc != earthquake.OriginTimeUtc ||
+                    previous.DepthKm != earthquake.DepthKm ||
+                    previous.Latitude != earthquake.Latitude ||
+                    previous.Longitude != earthquake.Longitude)
+                    continue;
+
+                var p = _wavePathStates[j];
+                var s = _wavePathStates[j + 1];
+                states[i * 2] = ReferenceEquals(previous, earthquake) ? p : p with { Earthquake = earthquake };
+                // A revised magnitude changes the S-wave tail, not the leading fronts.
+                if (previous.Magnitude == earthquake.Magnitude)
+                    states[i * 2 + 1] = ReferenceEquals(previous, earthquake) ? s : s with { Earthquake = earthquake };
+                break;
+            }
+            states[i * 2] ??= new WavePathState(earthquake, true);
+            states[i * 2 + 1] ??= new WavePathState(earthquake, false);
+        }
+        _wavePathStates = states;
+    }
+
+    private void AdvanceCameraTransition(DateTimeOffset now)
+    {
+        if (_cameraTransition is not { } transition)
+        {
+            return;
+        }
+
+        var progress = Math.Clamp(
+            (now - transition.StartedAt).TotalSeconds / transition.DurationSeconds,
+            0,
+            1);
+        var easedProgress = progress * progress * (3 - 2 * progress);
+        var (latitude, longitude, targetZoom) = TransitionDestination(transition);
+        _centerLatitude = transition.StartLatitude +
+                          (latitude - transition.StartLatitude) * easedProgress;
+        _centerLongitude = transition.StartLongitude +
+                           (longitude - transition.StartLongitude) * easedProgress;
+        _zoom = transition.StartZoom + (targetZoom - transition.StartZoom) * easedProgress;
+
+        if (progress >= 1)
+        {
+            _centerLatitude = latitude;
+            _centerLongitude = longitude;
+            _zoom = targetZoom;
+            _cameraTransition = null;
+        }
+    }
+
+    private static bool SameEpicenters(Earthquake[] previous, IReadOnlyList<Earthquake> current)
+    {
+        if (previous.Length != current.Count)
+            return false;
+        for (var i = 0; i < previous.Length; i++)
+        {
+            var a = previous[i];
+            var b = current[i];
+            if (a.EventId != b.EventId || a.Latitude != b.Latitude || a.Longitude != b.Longitude)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool ForecastInputsChanged(
+        IReadOnlyList<Earthquake> previous,
+        IReadOnlyList<Earthquake> current)
+    {
+        if (previous.Count != current.Count)
+        {
+            return true;
+        }
+
+        for (var index = 0; index < previous.Count; index++)
+        {
+            var oldEarthquake = previous[index];
+            var newEarthquake = current[index];
+            if (oldEarthquake.Magnitude != newEarthquake.Magnitude ||
+                oldEarthquake.DepthKm != newEarthquake.DepthKm ||
+                oldEarthquake.Latitude != newEarthquake.Latitude ||
+                oldEarthquake.Longitude != newEarthquake.Longitude)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static (IReadOnlyList<SeismicRegion> Regions, string Status) LoadRegions(
+        string label, Func<IReadOnlyList<SeismicRegion>> load)
+    {
+        try
+        {
+            var regions = load();
+            return (regions, $"{label} {regions.Count} 个");
+        }
+        catch (Exception exception) when (
+            exception is IOException or System.Text.Json.JsonException or InvalidDataException or
+                UnauthorizedAccessException or InvalidOperationException)
+        {
+            return ([], $"{label}加载失败：{exception.Message}");
+        }
+    }
+
+    internal void SetKyoshinFrame(QuakeO.Services.KyoshinFrame? frame)
+    {
+        _kyoshin.Update(frame);
+        InvalidateVisual();
+    }
+
+    private void DrawTsunami(DrawingContext context, double worldPixelSize)
+    {
+        if (_tsunamiLayer?.ActiveBounds is null)
+            return;
+
+        var (opacity, delay) = _settings.TsunamiFlash.Sample(_tsunamiElapsed.Elapsed.TotalMilliseconds);
+        _tsunamiFading = delay == 0;
+        if (_tsunamiFading)
+            _tsunamiWake.Stop();
+        else if (delay is > 0 && !_tsunamiWake.IsEnabled)
+        {
+            _tsunamiWake.Interval = TimeSpan.FromMilliseconds(Math.Ceiling(delay.Value));
+            _tsunamiWake.Start();
+        }
+
+        if (opacity <= 0)
+            return;
+        using var fade = context.PushOpacity(opacity);
+        _tsunamiLayer.Render(context, Bounds.Size, _renderCenterWorldX / worldPixelSize,
+            _renderCenterWorldY / worldPixelSize, worldPixelSize * _renderTileScale,
+            TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+    }
+
+    internal int SetTsunamiAreas(TsunamiArea[] areas)
+    {
+        var previous = _tsunamiLayer?.ActiveBounds;
+        var missing = _tsunamiLayer?.SetAreas(areas) ?? areas.Length;
+        if (_tsunamiLayer?.ActiveBounds is null)
+        {
+            _tsunamiElapsed.Reset();
+            _tsunamiFading = false;
+            _tsunamiWake.Stop();
+        }
+        else if (previous is null)
+        {
+            _tsunamiElapsed.Restart();
+        }
+        if (CanFocusTsunami && previous != _tsunamiLayer?.ActiveBounds)
+            TransitionToIdleView(_settings.EarthquakeFocusTransitionSeconds);
+        InvalidateVisual();
+        return missing;
+    }
+
+    private void LoadMap()
+    {
+        try
+        {
+            var regionsPath = _settings.IntensityRegionsGeoJsonPath;
+            var taiwanPath = _settings.TaiwanRegionsGeoJsonPath;
+            var japan = LoadRegions("日本震度区划", () => GeoJsonLoader.LoadSeismicRegions(regionsPath));
+            var taiwan = LoadRegions("台湾震度区划", () => GeoJsonLoader.LoadTaiwanRegions(taiwanPath));
+            var hasTaiwan = taiwan.Regions.Count > 0;
+            var counties = LoadRegions("中国县级地图", () => TopoJsonSeismicRegionLoader.Load(
+                _settings.ChinaCountiesTopoJsonPath,
+                _settings.ChinaCountyOffsetLongitude,
+                _settings.ChinaCountyOffsetLatitude,
+                excludeTaiwan: hasTaiwan));
+
+            var files = GeoJsonLoader.GetBaseMapFiles(_settings.GeoJsonDirectory, regionsPath, taiwanPath);
+            var provinces = new List<MapFeature>();
+            var prefectures = new List<MapFeature>();
+            var features = GeoJsonLoader.LoadBaseMap(files, taiwan.Regions, provinces, prefectures);
+            string[] tileSources = hasTaiwan ? [.. files, taiwanPath] : files;
+            _tileCache = new VectorTileCache(
+                features,
+                _settings.TileCacheDirectory,
+                tileSources,
+                _settings.Ocean,
+                _settings.Land,
+                _settings.Boundary,
+                OnTileReady,
+                OnTileFailed);
+            var layers = new List<IntensityRegionLayer>();
+            if (japan.Regions.Count > 0)
+            {
+                layers.Add(new IntensityRegionLayer(japan.Regions, _settings, boundaries: prefectures));
+            }
+            if (counties.Regions.Count > 0)
+            {
+                layers.Add(new IntensityRegionLayer(counties.Regions, _settings, IntensityRegionScale.ChinaMacroseismic, provinces));
+            }
+            if (hasTaiwan)
+            {
+                layers.Add(new IntensityRegionLayer(taiwan.Regions, _settings, IntensityRegionScale.TaiwanCwa));
+            }
+            _intensityLayers = layers.ToArray();
+            UpdateIntensityLayers();
+            _baseMapStatus = $"已加载 {tileSources.Length} 个底图文件、{features.Count} 个要素、" +
+                             $"{japan.Status}、{counties.Status}、{taiwan.Status}";
+            if (_settings.SimulationEnabled || (_settings.WolfxEnabled && _settings.JmaTsunamiEnabled))
+            {
+                try
+                {
+                    _tsunamiLayer = new TsunamiLayer(Path.Combine(_settings.GeoJsonDirectory, GeoJsonLoader.TsunamiFile));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                    System.Text.Json.JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException)
+                {
+                    _baseMapStatus += $"；海啸区划加载失败：{ex.Message}";
+                }
+            }
+            UpdateMapStatus();
+        }
+        catch (Exception exception) when (
+            exception is IOException or
+                System.Text.Json.JsonException or
+                InvalidDataException or
+                UnauthorizedAccessException)
+        {
+            _baseMapStatus = $"离线地图不可用：{exception.Message}";
+            UpdateMapStatus();
+        }
+    }
+
+    private void OnTileReady()
+    {
+        _tilesChanged = true;
+        InvalidateVisual();
+    }
+
+    private void OnTileFailed(string message)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            MapStatus = $"地图瓦片生成失败：{message}";
+            InvalidateVisual();
+        });
+    }
+
+    private void UpdateMapStatus()
+    {
+        MapStatus = _baseMapStatus;
+        if (_settings.Debug && _earthquakes.Length > 0 && _intensityLayers.Length > 0)
+        {
+            var prefix = _earthquakes.Length > 1 ? $"多地震合并估算（{_earthquakes.Length} 场）：" : "";
+            MapStatus += Environment.NewLine + prefix +
+                         string.Join("；", _intensityLayers.Select(layer => layer.ForecastSummary));
+        }
+    }
+
+    private void UpdateIntensityLayers(bool revision = false, bool japanOnly = false)
+    {
+        var changed = false;
+        var hasForecast = false;
+        foreach (var layer in _intensityLayers)
+        {
+            var japan = layer.Scale == IntensityRegionScale.JapanShindo;
+            if (japanOnly && !japan)
+                continue;
+            hasForecast |= layer.BandCount > 0;
+            var previous = layer.RenderIdentity;
+            layer.SetEarthquakes(_earthquakes, japan ? _observations : null);
+            changed |= previous != layer.RenderIdentity;
+        }
+        if (changed)
+        {
+            // A base map has no stale forecast and can cover the first alert's build.
+            ReleaseBackground(keepBaseMap: true, revision: revision && hasForecast &&
+                _intensityLayers.Any(layer => layer.BandCount > 0));
+        }
+        else if (!revision && _revisionPreviewDeadline != 0)
+        {
+            ClearPreview();
+        }
+    }
+
+    internal static double GetWorldPixelY(double latitude, double worldPixelSize)
+    {
+        var clampedLatitude = Math.Clamp(latitude, -85.0511287798066, 85.0511287798066);
+        var radians = clampedLatitude * Math.PI / 180;
+        var normalizedY = (1 - Math.Asinh(Math.Tan(radians)) / Math.PI) / 2;
+        return normalizedY * worldPixelSize;
+    }
+
+    internal Point WorldToScreen(double longitude, double latitude)
+    {
+        var x = (longitude + 180) / 360 * _renderWorldPixelSize;
+        while (x - _renderCenterWorldX > _renderWorldPixelSize / 2)
+        {
+            x -= _renderWorldPixelSize;
+        }
+
+        while (x - _renderCenterWorldX < -_renderWorldPixelSize / 2)
+        {
+            x += _renderWorldPixelSize;
+        }
+
+        var y = GetWorldPixelY(latitude, _renderWorldPixelSize);
+        return new Point(
+            Bounds.Width / 2 + (x - _renderCenterWorldX) * _renderTileScale,
+            Bounds.Height / 2 + (y - _renderCenterWorldY) * _renderTileScale);
+    }
+
+    private double GetViewportAngularRadius()
+    {
+        var pixelsPerMeter = _renderWorldPixelSize /
+                             VectorTileCache.WorldWidth *
+                             _renderTileScale;
+        if (pixelsPerMeter <= 0)
+        {
+            return Math.PI;
+        }
+
+        var halfDiagonalPixels = Math.Sqrt(
+            Bounds.Width * Bounds.Width +
+            Bounds.Height * Bounds.Height) / 2 + WaveVisibilityMarginPixels;
+        return Math.Min(
+            Math.PI,
+            halfDiagonalPixels / (pixelsPerMeter * EarthRadiusMeters));
+    }
+
+    internal static double DistanceKm(double latitude1, double longitude1, double latitude2, double longitude2)
+    {
+        const double radians = Math.PI / 180;
+        return EarthRadiusKm * GetCentralAngle(latitude1 * radians, longitude1 * radians,
+            latitude2 * radians, longitude2 * radians);
+    }
+
+    private static double GetCentralAngle(
+        double latitude1,
+        double longitude1,
+        double latitude2,
+        double longitude2)
+    {
+        var latitudeDelta = latitude2 - latitude1;
+        var longitudeDelta = Math.IEEERemainder(longitude2 - longitude1, 2 * Math.PI);
+        var sinHalfLatitude = Math.Sin(latitudeDelta / 2);
+        var sinHalfLongitude = Math.Sin(longitudeDelta / 2);
+        var haversine = sinHalfLatitude * sinHalfLatitude +
+                        Math.Cos(latitude1) * Math.Cos(latitude2) *
+                        sinHalfLongitude * sinHalfLongitude;
+        return 2 * Math.Asin(Math.Sqrt(Math.Clamp(haversine, 0, 1)));
+    }
+
+    private SolidColorBrush GetSWaveBrush(Earthquake earthquake)
+        => earthquake.IsWarning ? _sWaveWarningBrush : _sWaveBrush;
+
+    private void DrawWave(
+        DrawingContext context,
+        WavePathState state,
+        DateTimeOffset now,
+        double viewportAngularRadius)
+    {
+        var earthquake = state.Earthquake;
+        var waveAgeSeconds = Math.Max(0, (now - earthquake.OriginTimeUtc).TotalSeconds);
+        var travel = WaveTravel.For(earthquake, state.IsPWave);
+        var surfaceRadiusKm = travel.Radius(waveAgeSeconds);
+        if (surfaceRadiusKm is not double radiusKm)
+        {
+            return;
+        }
+
+        var angularDistance = (radiusKm / EarthRadiusKm) % (2 * Math.PI);
+        var effectiveAngularDistance = Math.Min(angularDistance, 2 * Math.PI - angularDistance);
+        var (innerKm, centerOpacity) = state.IsPWave
+            ? (radiusKm, 0d)
+            : travel.ShakingEnd(waveAgeSeconds, state.Duration);
+        var innerDistance = innerKm / EarthRadiusKm;
+        var centerLatitude = Math.Atan(Math.Sinh(
+            Math.PI * (1 - 2 * _renderCenterWorldY / _renderWorldPixelSize)));
+        var centerLongitude = _renderCenterWorldX / _renderWorldPixelSize * 2 * Math.PI - Math.PI;
+        var epicenterDistance = GetCentralAngle(
+            centerLatitude,
+            centerLongitude,
+            earthquake.Latitude * Math.PI / 180,
+            earthquake.Longitude * Math.PI / 180);
+        var earthRadiusCorrection = effectiveAngularDistance *
+                                    (EarthRadiusMeters / 1000 / EarthRadiusKm - 1);
+        // Keep the trailing band visible even after the leading stroke leaves the view.
+        var margin = viewportAngularRadius + earthRadiusCorrection;
+        if (epicenterDistance > effectiveAngularDistance + margin ||
+            epicenterDistance < innerDistance - margin)
+        {
+            return;
+        }
+
+        var worldPixelSize = _renderWorldPixelSize;
+        var pixelsPerMeter = worldPixelSize / VectorTileCache.WorldWidth * _renderTileScale;
+
+        if (state.Geometry is null || state.LastAngularDistance != angularDistance ||
+            state.LastInnerDistance != innerDistance)
+        {
+            state.Geometry = CreateWaveGeometry(state, angularDistance, innerDistance);
+            state.LastAngularDistance = angularDistance;
+            state.LastInnerDistance = innerDistance;
+        }
+
+        var centerX = _renderCenterWorldX / worldPixelSize * VectorTileCache.WorldWidth -
+                      VectorTileCache.HalfWorld;
+        var centerY = VectorTileCache.HalfWorld -
+                      _renderCenterWorldY / worldPixelSize * VectorTileCache.WorldWidth;
+        var earthquakeX = earthquake.Longitude * Math.PI / 180 * EarthRadiusMeters;
+        var worldOffsetX = Math.Round((centerX - earthquakeX) / VectorTileCache.WorldWidth) *
+                           VectorTileCache.WorldWidth;
+        var geometryBounds = state.Geometry.Bounds;
+        var screenLeft = Bounds.Width / 2 +
+                         (geometryBounds.Left + worldOffsetX - centerX) * pixelsPerMeter;
+        var screenRight = Bounds.Width / 2 +
+                          (geometryBounds.Right + worldOffsetX - centerX) * pixelsPerMeter;
+        var screenTop = Bounds.Height / 2 -
+                        (geometryBounds.Bottom - centerY) * pixelsPerMeter;
+        var screenBottom = Bounds.Height / 2 -
+                           (geometryBounds.Top - centerY) * pixelsPerMeter;
+        if (screenRight < -WaveVisibilityMarginPixels ||
+            screenLeft > Bounds.Width + WaveVisibilityMarginPixels ||
+            screenBottom < -WaveVisibilityMarginPixels ||
+            screenTop > Bounds.Height + WaveVisibilityMarginPixels)
+        {
+            return;
+        }
+
+        var screenThickness = state.IsPWave ? 2 : 3;
+        var brush = state.IsPWave ? _pWaveBrush : GetSWaveBrush(earthquake);
+        if (state.ScaledPen is null || !ReferenceEquals(state.ScaledPen.Brush, brush) ||
+            Math.Abs(pixelsPerMeter - state.PenScale) / state.PenScale > 0.01)
+        {
+            state.ScaledPen = new Pen(brush, screenThickness / pixelsPerMeter);
+            state.PenScale = pixelsPerMeter;
+        }
+
+        using (context.PushTransform(new Matrix(
+            pixelsPerMeter,
+            0,
+            0,
+            -pixelsPerMeter,
+            Bounds.Width / 2 + (worldOffsetX - centerX) * pixelsPerMeter,
+            Bounds.Height / 2 + centerY * pixelsPerMeter)))
+        {
+            if (state.Fade is { } fade && innerDistance < angularDistance)
+                context.Custom(fade.CreateDrawOperation(geometryBounds, brush.Color, centerOpacity));
+            context.DrawGeometry(null, state.ScaledPen, state.Geometry);
+        }
+    }
+
+    private Geometry CreateWaveGeometry(
+        WavePathState state,
+        double angularDistance,
+        double innerDistance)
+    {
+        var earthquake = state.Earthquake;
+        var latitude1 = earthquake.Latitude * Math.PI / 180;
+        var longitude1 = earthquake.Longitude * Math.PI / 180;
+        var sinLatitude1 = Math.Sin(latitude1);
+        var cosLatitude1 = Math.Cos(latitude1);
+        var outer = Math.SinCos(angularDistance);
+        var hasFade = !state.IsPWave && innerDistance < angularDistance;
+        var inner = hasFade ? Math.SinCos(innerDistance) : default;
+        var radiusPixels = EarthRadiusKm * 1000 * angularDistance *
+                           _renderWorldPixelSize / VectorTileCache.WorldWidth * _renderTileScale /
+                           Math.Max(0.01, Math.Abs(cosLatitude1));
+        var requiredSegments = (int)Math.Ceiling(2 * Math.PI * radiusPixels / MaximumWaveSegmentPixels);
+        var segmentCount = WaveSegmentCounts[^1];
+        foreach (var supportedCount in WaveSegmentCounts)
+        {
+            if (supportedCount >= requiredSegments)
+            {
+                segmentCount = supportedCount;
+                break;
+            }
+        }
+
+        var bearingStride = WaveBearings.Length / segmentCount;
+        var geometry = new StreamGeometry();
+        if (hasFade && state.Fade?.Segments != segmentCount)
+            state.Fade = new SWaveFade(segmentCount);
+
+        Point Project((double Sin, double Cos) bearing, (double Sin, double Cos) distance)
+        {
+            var sinLatitude = Math.Clamp(sinLatitude1 * distance.Cos +
+                                        cosLatitude1 * distance.Sin * bearing.Cos, -1, 1);
+            var longitude = longitude1 + Math.Atan2(
+                bearing.Sin * distance.Sin * cosLatitude1,
+                distance.Cos - sinLatitude1 * sinLatitude);
+            // atan2 already gives a longitude offset within half a world of the epicenter.
+            var y = Math.Clamp(Math.Atanh(sinLatitude), -Math.PI, Math.PI);
+            return new Point(longitude * EarthRadiusMeters, y * EarthRadiusMeters);
+        }
+
+        using (var path = geometry.Open())
+        {
+            var center = hasFade && innerDistance == 0 ? Project(WaveBearings[0], inner) : default;
+            for (var index = 0; index < segmentCount; index++)
+            {
+                var bearing = WaveBearings[index * bearingStride];
+                var point = Project(bearing, outer);
+                if (hasFade)
+                    state.Fade!.SetPair(index, point, innerDistance == 0 ? center : Project(bearing, inner));
+                if (index == 0)
+                {
+                    path.BeginFigure(point, false);
+                }
+                else
+                {
+                    path.LineTo(point);
+                }
+            }
+
+            path.EndFigure(true);
+        }
+
+        return geometry;
+    }
+
+    private static bool IsEpicenterRedVisible(DateTimeOffset now)
+        => (now.ToUnixTimeMilliseconds() / 500) % 2 == 0;
+
+    private void DrawEpicenter(
+        DrawingContext context,
+        Earthquake earthquake,
+        bool isRedVisible,
+        DateTimeOffset now)
+    {
+        var epicenter = WorldToScreen(earthquake.Longitude, earthquake.Latitude);
+        DrawWaveArrivalProgress(context, earthquake, epicenter, now);
+        if (!isRedVisible)
+        {
+            return;
+        }
+
+        var firstStart = new Point(epicenter.X - EpicenterMarkerRadius, epicenter.Y - EpicenterMarkerRadius);
+        var firstEnd = new Point(epicenter.X + EpicenterMarkerRadius, epicenter.Y + EpicenterMarkerRadius);
+        var secondStart = new Point(epicenter.X - EpicenterMarkerRadius, epicenter.Y + EpicenterMarkerRadius);
+        var secondEnd = new Point(epicenter.X + EpicenterMarkerRadius, epicenter.Y - EpicenterMarkerRadius);
+
+        context.DrawLine(EpicenterOutlinePen, firstStart, firstEnd);
+        context.DrawLine(EpicenterOutlinePen, secondStart, secondEnd);
+        context.DrawLine(EpicenterPen, firstStart, firstEnd);
+        context.DrawLine(EpicenterPen, secondStart, secondEnd);
+    }
+
+    private void DrawInformationEpicenter(
+        DrawingContext context,
+        EarthquakeInformation information)
+    {
+        var epicenter = WorldToScreen(information.Longitude, information.Latitude);
+        var band = GetInformationIntensityBand(information);
+        context.DrawEllipse(
+            null,
+            InformationEpicenterOutlinePen,
+            epicenter,
+            EpicenterMarkerRadius,
+            EpicenterMarkerRadius);
+        context.DrawEllipse(
+            null,
+            band is int intensityBand
+                ? _informationEpicenterPens[intensityBand - 1]
+                : InformationEpicenterPen,
+            epicenter,
+            EpicenterMarkerRadius,
+            EpicenterMarkerRadius);
+    }
+
+    private static int? GetInformationIntensityBand(EarthquakeInformation information)
+    {
+        var value = information.MaximumIntensity?.Trim();
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (information.Source == EarthquakeSource.Cenc)
+        {
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var intensity) ||
+                !double.IsFinite(intensity) ||
+                intensity < 1)
+            {
+                return null;
+            }
+
+            return (int)Math.Round(Math.Clamp(intensity, 1, 9));
+        }
+
+        var band = Shindo.GetBand(Shindo.Parse(value));
+        return band > 0 ? band : null;
+    }
+
+    private void DrawWaveArrivalProgress(
+        DrawingContext context,
+        Earthquake earthquake,
+        Point epicenter,
+        DateTimeOffset now)
+    {
+        var depthKm = Math.Max(0, earthquake.DepthKm);
+        if (depthKm <= 0)
+        {
+            return;
+        }
+
+        var ageSeconds = Math.Max(0, (now - earthquake.OriginTimeUtc).TotalSeconds);
+        var left = epicenter.X + EpicenterMarkerRadius + 6;
+        var top = epicenter.Y - EpicenterMarkerRadius;
+        var pProgress = WaveTravel.For(earthquake, true).Progress(ageSeconds);
+        if (pProgress < 1)
+        {
+            DrawWaveArrivalProgressBar(
+                context,
+                left,
+                top,
+                pProgress,
+                _pWaveBrush);
+        }
+
+        var sProgress = WaveTravel.For(earthquake, false).Progress(ageSeconds);
+        if (sProgress < 1)
+        {
+            DrawWaveArrivalProgressBar(
+                context,
+                left + WaveProgressBarWidth + WaveProgressBarSpacing,
+                top,
+                sProgress,
+                GetSWaveBrush(earthquake));
+        }
+    }
+
+    private static void DrawWaveArrivalProgressBar(
+        DrawingContext context,
+        double left,
+        double top,
+        double progress,
+        IBrush waveBrush)
+    {
+        var bounds = new Rect(left, top, WaveProgressBarWidth, WaveProgressBarHeight);
+        context.DrawRectangle(WaveProgressBackgroundBrush, WaveProgressBorderPen, bounds);
+        var fillHeight = (WaveProgressBarHeight - 2) * Math.Clamp(progress, 0, 1);
+        context.DrawRectangle(
+            waveBrush,
+            null,
+            new Rect(
+                left + 1,
+                top + 1 + (WaveProgressBarHeight - 2) - fillHeight,
+                WaveProgressBarWidth - 2,
+                fillHeight));
+    }
+
+    private static string FormatWaveStatus(WaveTravel.Curve curve, double seconds)
+        => curve.Radius(seconds) is double radius ? $"{radius:F0} km" : $"未到地表 {curve.Progress(seconds):P0}";
+
+    private static (double Sin, double Cos)[] CreateWaveBearings(int count)
+    {
+        var bearings = new (double Sin, double Cos)[count];
+        for (var index = 0; index < bearings.Length; index++)
+        {
+            var bearing = 2 * Math.PI * index / bearings.Length;
+            bearings[index] = (Math.Sin(bearing), Math.Cos(bearing));
+        }
+
+        return bearings;
+    }
+
+    private sealed record CameraTransition(
+        double StartLatitude,
+        double StartLongitude,
+        double StartZoom,
+        double TargetLatitude,
+        double TargetLongitude,
+        double TargetZoom,
+        bool FollowEarthquakeZoom,
+        DateTimeOffset StartedAt,
+        double DurationSeconds);
+
+    private sealed record WavePathState(Earthquake Earthquake, bool IsPWave)
+    {
+        public ShakingDuration Duration { get; } = IsPWave ? default : new ShakingDuration(Earthquake);
+        public SWaveFade? Fade { get; set; }
+        public double LastInnerDistance { get; set; }
+        public Geometry? Geometry { get; set; }
+        public double LastAngularDistance { get; set; }
+        public Pen? ScaledPen { get; set; }
+        public double PenScale { get; set; }
+    }
+
+    private void DrawMapPlaceholder(DrawingContext context)
+    {
+        var pen = new Pen(new SolidColorBrush(Color.Parse("#183240")), 1);
+        for (var longitude = 0; longitude <= 360; longitude += 30)
+        {
+            var x = Bounds.Width * longitude / 360;
+            context.DrawLine(pen, new Point(x, 0), new Point(x, Bounds.Height));
+        }
+
+        for (var latitude = 0; latitude <= 180; latitude += 30)
+        {
+            var y = Bounds.Height * latitude / 180;
+            context.DrawLine(pen, new Point(0, y), new Point(Bounds.Width, y));
+        }
+    }
+}
