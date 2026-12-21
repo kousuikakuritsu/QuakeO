@@ -157,7 +157,35 @@ internal static class SettingsChecks
 
     private static void CheckEditor(string directory)
     {
-        AppBuilder.Configure<QuakeO.App>().UsePlatformDetect().SetupWithoutStarting();
+        QuakeO.Program.BuildAvaloniaApp().SetupWithoutStarting();
+        foreach (var name in new[] { "Noto Sans JP", "Noto Sans SC" })
+        {
+            var family = new FontFamily($"avares://QuakeO/Fonts#{name}");
+            double previous = 0;
+            foreach (var weight in new[] { FontWeight.Normal, FontWeight.Medium, FontWeight.Bold, FontWeight.Black })
+            {
+                var face = new Typeface(family, weight: weight);
+                if (!FontManager.Current.TryGetGlyphTypeface(face, out var glyphs) || glyphs.Weight != weight)
+                    throw new InvalidDataException($"Missing embedded weight {name} {weight}");
+
+                // The single horizontal stroke exposes thin defaults and repeated synthetic weights.
+                var stroke = new FormattedText("一", System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, face, 100, Brushes.Black);
+                var thickness = stroke.BuildGeometry(default)?.Bounds.Height ?? 0;
+                if (thickness <= previous)
+                    throw new InvalidDataException($"Unexpected stroke thickness for {name} {weight}");
+                previous = thickness;
+            }
+        }
+        if (!FontManager.Current.DefaultFontFamily.Name.Contains("Inter", StringComparison.Ordinal))
+            throw new InvalidDataException($"Unexpected default font {FontManager.Current.DefaultFontFamily}");
+        foreach (var (name, sample) in new[] { ("Noto Sans JP", "津波警報あ"), ("Noto Sans SC", "地震预警"), ("Space Mono", "12:34") })
+        {
+            var face = new Typeface(new FontFamily($"avares://QuakeO/Fonts#{name}"), weight: FontWeight.Bold);
+            if (!FontManager.Current.TryGetGlyphTypeface(face, out var glyphs) ||
+                !glyphs.FamilyName.StartsWith(name, StringComparison.Ordinal) || sample.Any(c => !glyphs.CharacterToGlyphMap.ContainsGlyph(c)))
+                throw new InvalidDataException($"Missing embedded font {name}");
+        }
         var main = new MainWindow(AppSettings.Load(directory));
         var dialog = main.CreateSettingsWindow();
         dialog.ApplyTemplate();

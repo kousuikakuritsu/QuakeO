@@ -12,7 +12,7 @@
         <TextBlock Grid.Column="1" Text="日本時間" Foreground="White" FontWeight="SemiBold"
                    FontSize="19" VerticalAlignment="Center" />
         <TextBlock Grid.Column="2" x:Name="JapanTimeText" VerticalAlignment="Center" Margin="14,0,0,0"
-                   FontFamily="Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
+                   FontFamily="avares://QuakeO/Fonts#Space Mono"
                    FontSize="34" FontWeight="Bold" Foreground="White" />
         <TextBlock Grid.Column="3" x:Name="SourceLabel" HorizontalAlignment="Center" VerticalAlignment="Center"
                    FontSize="16" FontWeight="Bold" Foreground="Gold" />

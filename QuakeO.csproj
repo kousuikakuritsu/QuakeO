@@ -33,6 +33,9 @@
 
     <ItemGroup>
         <AvaloniaResource Include="QuakeO.png" />
+        <AvaloniaResource Include="Fonts/*.ttf" />
+        <AvaloniaResource Include="Fonts/*.otf" />
+        <None Update="Fonts/*-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <EmbeddedResource Include="Data/travel-times.bin" LogicalName="QuakeO.TravelTimes" />
         <None Update="config.toml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
         <None Remove="config.local.toml;config.local.toml.*.tmp" />

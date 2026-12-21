@@ -11,8 +11,8 @@ namespace QuakeO.Views;
 
 public partial class EarthquakeCard : UserControl
 {
-    private static readonly FontFamily Japanese = new("Noto Sans JP, Noto Sans CJK JP, Yu Gothic, Meiryo");
-    private static readonly FontFamily Chinese = new("Noto Sans SC, Noto Sans CJK SC, Microsoft YaHei, WenQuanYi Micro Hei");
+    private static readonly FontFamily Japanese = new("avares://QuakeO/Fonts#Noto Sans JP");
+    private static readonly FontFamily Chinese = new("avares://QuakeO/Fonts#Noto Sans SC");
     private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#333333"));
     private static readonly IBrush InformationBlue = new SolidColorBrush(Color.Parse("#12528A"));
     private static readonly Color Unknown = Color.Parse("#526579");
