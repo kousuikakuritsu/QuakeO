@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:loc="using:QuakeO.Localization"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="QuakeO.Views.TsunamiCard">
   <Viewbox x:Name="Table" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Top" StretchDirection="DownOnly">
@@ -7,9 +8,9 @@
         <Grid.Effect>
           <DropShadowEffect BlurRadius="4" OffsetX="0" OffsetY="1" Color="Black" Opacity="1" />
         </Grid.Effect>
-        <TextBlock Text="JST" Foreground="#9DDEFF" FontSize="16" FontWeight="Bold"
+        <TextBlock Text="{x:Static loc:Strings.JapanTimeZone}" Foreground="#9DDEFF" FontSize="16" FontWeight="Bold"
                    Margin="0,0,8,0" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="1" Text="日本時間" Foreground="White" FontWeight="SemiBold"
+        <TextBlock Grid.Column="1" Text="{x:Static loc:Strings.JapanTimeLabel}" Foreground="White" FontWeight="SemiBold"
                    FontSize="19" VerticalAlignment="Center" />
         <TextBlock Grid.Column="2" x:Name="JapanTimeText" VerticalAlignment="Center" Margin="14,0,0,0"
                    FontFamily="avares://QuakeO/Fonts#Space Mono"

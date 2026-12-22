@@ -75,7 +75,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
                     var path = Path.Combine(_sfxDirectory, GetFileName(sound));
                     if (!File.Exists(path))
                     {
-                        _onError($"音效文件不存在：{path}");
+                        _onError(string.Format(Strings.AudioMissing, path));
                         continue;
                     }
 
@@ -141,7 +141,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
                 var path = Path.Combine(_sfxDirectory, GetFileName(sound));
                 if (!File.Exists(path))
                 {
-                    _onError($"音效文件不存在：{path}");
+                    _onError(string.Format(Strings.AudioMissing, path));
                     continue;
                 }
 
@@ -173,7 +173,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
                 NAudio.MmException or
                 PlatformNotSupportedException)
         {
-            _onError($"音效播放失败：{exception.Message}");
+            _onError(string.Format(Strings.AudioPlaybackFailed, exception.Message));
         }
         finally
         {
@@ -185,11 +185,11 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
                 }
                 catch (IOException exception)
                 {
-                    _onError($"无法清理临时音效文件：{exception.Message}");
+                    _onError(string.Format(Strings.AudioCleanupFailed, exception.Message));
                 }
                 catch (UnauthorizedAccessException exception)
                 {
-                    _onError($"无法清理临时音效文件：{exception.Message}");
+                    _onError(string.Format(Strings.AudioCleanupFailed, exception.Message));
                 }
             }
         }
@@ -232,7 +232,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
             return PlayWithProcessAsync("afplay", path, cancellationToken);
         }
 
-        throw new PlatformNotSupportedException("当前平台没有配置 WAV 播放后端。");
+        throw new PlatformNotSupportedException(Strings.AudioUnsupported);
     }
 
     [SupportedOSPlatform("windows")]
@@ -251,7 +251,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (result.Exception is not null)
         {
-            throw new InvalidOperationException("Windows WAV 播放失败。", result.Exception);
+            throw new InvalidOperationException(Strings.AudioWindowsFailed, result.Exception);
         }
     }
 
@@ -280,7 +280,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
         }
 
         throw new InvalidOperationException(
-            $"PipeWire、PulseAudio 和 ALSA 播放器均不可用或播放失败。{string.Join("；", failures)}");
+            string.Format(Strings.AudioLinuxFailed, string.Join("；", failures)));
     }
 
     private static async Task PlayWithProcessAsync(
@@ -302,7 +302,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
 
         startInfo.ArgumentList.Add(path);
         using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException($"无法启动音频播放器：{executable}");
+            ?? throw new InvalidOperationException(string.Format(Strings.AudioPlayerStart, executable));
         try
         {
             await process.WaitForExitAsync(cancellationToken);
@@ -316,7 +316,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                $"{executable} 退出代码为 {process.ExitCode}。");
+                string.Format(Strings.AudioPlayerExit, executable, process.ExitCode));
         }
     }
 
@@ -326,7 +326,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
         var sampleRate = waves[0].SampleRate;
         if (waves.Any(wave => wave.SampleRate != sampleRate))
         {
-            throw new InvalidDataException("音效采样率不一致，无法混音。");
+            throw new InvalidDataException(Strings.AudioSampleRate);
         }
 
         var outputChannels = waves.Max(wave => wave.Channels);
@@ -390,7 +390,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
             !bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8) ||
             !bytes.AsSpan(8, 4).SequenceEqual("WAVE"u8))
         {
-            throw new InvalidDataException($"WAV 文件头无效：{path}");
+            throw new InvalidDataException(string.Format(Strings.AudioHeader, path));
         }
 
         ushort format = 0;
@@ -407,21 +407,21 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
             var chunkLengthValue = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset + 4, 4));
             if (chunkLengthValue > int.MaxValue)
             {
-                throw new InvalidDataException($"WAV 块过大：{path}");
+                throw new InvalidDataException(string.Format(Strings.AudioBlockSize, path));
             }
 
             var chunkLength = (int)chunkLengthValue;
             var chunkOffset = offset + 8;
             if (chunkLength > bytes.Length - chunkOffset)
             {
-                throw new InvalidDataException($"WAV 块长度无效：{path}");
+                throw new InvalidDataException(string.Format(Strings.AudioBlockLength, path));
             }
 
             if (bytes.AsSpan(offset, 4).SequenceEqual("fmt "u8))
             {
                 if (chunkLength < 16)
                 {
-                    throw new InvalidDataException($"WAV 格式块无效：{path}");
+                    throw new InvalidDataException(string.Format(Strings.AudioFormatBlock, path));
                 }
 
                 format = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(chunkOffset, 2));
@@ -447,7 +447,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
             dataOffset < 0 ||
             dataLength % blockAlign != 0)
         {
-            throw new InvalidDataException($"不支持的 WAV 格式：{path}");
+            throw new InvalidDataException(string.Format(Strings.AudioFormat, path));
         }
 
         var samples = new float[dataLength / sizeof(float)];

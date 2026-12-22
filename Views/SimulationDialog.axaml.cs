@@ -59,17 +59,17 @@ public partial class SimulationDialog : Window
         var title = _titleInput.Text?.Trim();
         if (string.IsNullOrWhiteSpace(title))
         {
-            ShowValidation("事件名称不能为空。", _titleInput);
+            ShowValidation(Strings.EmptyEventName, _titleInput);
             return;
         }
 
-        if (!TryReadNumber(_magnitudeInput, "震级", 0, 10, out var magnitude) ||
-            !TryReadNumber(_depthInput, "深度", 0, 700, out var depth) ||
-            !TryReadNumber(_latitudeInput, "纬度", -90, 90, out var latitude) ||
-            !TryReadNumber(_longitudeInput, "经度", -180, 180, out var longitude) ||
+        if (!TryReadNumber(_magnitudeInput, Strings.Magnitude, 0, 10, out var magnitude) ||
+            !TryReadNumber(_depthInput, Strings.Depth, 0, 700, out var depth) ||
+            !TryReadNumber(_latitudeInput, Strings.Latitude, -90, 90, out var latitude) ||
+            !TryReadNumber(_longitudeInput, Strings.Longitude, -180, 180, out var longitude) ||
             !TryReadNumber(
                 _elapsedSecondsInput,
-                "波前已传播时间",
+                Strings.Elapsed,
                 0,
                 MaximumElapsedSeconds,
                 out var elapsedSeconds))
@@ -91,7 +91,7 @@ public partial class SimulationDialog : Window
             latitude,
             longitude,
             EventClock.GetUtcNow().AddSeconds(-elapsedSeconds),
-            isFinal ? "模拟最终报" : isWarning ? "模拟预警" : "模拟预报",
+            isFinal ? Strings.SimulationFinal : isWarning ? Strings.SimulationAlert : Strings.SimulationForecast,
             IsWarning: isWarning,
             IsFinal: isFinal,
             Serial: serial,
@@ -109,7 +109,7 @@ public partial class SimulationDialog : Window
     {
         _latitudeInput.Text = latitude.ToString("F5", CultureInfo.InvariantCulture);
         _longitudeInput.Text = longitude.ToString("F5", CultureInfo.InvariantCulture);
-        _validationText.Text = $"已选取震央：{_latitudeInput.Text}, {_longitudeInput.Text}";
+        _validationText.Text = string.Format(Strings.SelectedEpicenter, _latitudeInput.Text, _longitudeInput.Text);
     }
 
     private bool TryReadNumber(TextBox input, string name, double minimum, double maximum, out double value)
@@ -122,7 +122,7 @@ public partial class SimulationDialog : Window
             return true;
         }
 
-        ShowValidation($"{name}请输入 {minimum} 至 {maximum} 之间的有效数字。", input);
+        ShowValidation(string.Format(Strings.InvalidNumber, name, minimum, maximum), input);
         return false;
     }
 
@@ -143,7 +143,7 @@ public partial class SimulationDialog : Window
         }
 
         serial = null;
-        ShowValidation("序列报数请输入正整数，或留空表示未提供。", _serialInput);
+        ShowValidation(Strings.InvalidSerial, _serialInput);
         return false;
     }
 

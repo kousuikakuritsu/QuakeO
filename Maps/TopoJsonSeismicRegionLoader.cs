@@ -20,7 +20,7 @@ public static class TopoJsonSeismicRegionLoader
             arcsElement.ValueKind != JsonValueKind.Array ||
             !root.TryGetProperty("objects", out var objects))
         {
-            throw new InvalidDataException($"TopoJSON must contain a Topology, transform, arcs, and objects: {filePath}");
+            throw new InvalidDataException(string.Format(Strings.TopologyInvalid, filePath));
         }
 
         var scale = ReadPair(transform, "scale");
@@ -37,7 +37,7 @@ public static class TopoJsonSeismicRegionLoader
                 geometries.ValueKind == JsonValueKind.Array);
         if (geometryCollection.ValueKind == JsonValueKind.Undefined)
         {
-            throw new InvalidDataException($"TopoJSON has no GeometryCollection object: {filePath}");
+            throw new InvalidDataException(string.Format(Strings.TopologyCollection, filePath));
         }
 
         var regions = new Dictionary<string, (string Name, List<MapPolygon> Polygons)>(StringComparer.Ordinal);
@@ -95,7 +95,7 @@ public static class TopoJsonSeismicRegionLoader
             .ToArray();
         if (result.Length == 0)
         {
-            throw new InvalidDataException($"TopoJSON contains no usable county polygons: {filePath}");
+            throw new InvalidDataException(string.Format(Strings.TopologyPolygons, filePath));
         }
 
         return result;
@@ -111,7 +111,7 @@ public static class TopoJsonSeismicRegionLoader
             !double.IsFinite(x) ||
             !double.IsFinite(y))
         {
-            throw new InvalidDataException($"TopoJSON transform.{propertyName} must contain two finite numbers.");
+            throw new InvalidDataException(string.Format(Strings.TopologyTransform, propertyName));
         }
 
         return (x, y);
@@ -180,7 +180,7 @@ public static class TopoJsonSeismicRegionLoader
             var arcIndex = encodedIndex >= 0 ? encodedIndex : ~encodedIndex;
             if (arcIndex < 0 || arcIndex >= arcs.Count)
             {
-                throw new InvalidDataException($"TopoJSON arc index is out of range: {encodedIndex}");
+                throw new InvalidDataException(string.Format(Strings.TopologyArc, encodedIndex));
             }
 
             var arc = arcs[arcIndex];

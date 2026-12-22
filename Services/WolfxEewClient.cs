@@ -51,7 +51,7 @@ internal sealed class WolfxEewClient
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             (uri.Scheme != "ws" && uri.Scheme != "wss"))
         {
-            throw new ArgumentException("Wolfx 地址必须是有效的 ws:// 或 wss:// URI。", nameof(endpoint));
+            throw new ArgumentException(Strings.WolfxInvalidEndpoint, nameof(endpoint));
         }
 
         _endpoint = uri;
@@ -96,11 +96,11 @@ internal sealed class WolfxEewClient
                 // user command automatically on a replacement connection.
                 if (_clock.Enabled)
                     _replaySender = text => SendTextAsync(socket, text, cancellationToken);
-                _onStatus($"已连接 {_endpoint}");
+                _onStatus(string.Format(Strings.WolfxConnected, _endpoint));
                 await ReceiveMessagesAsync(socket, cancellationToken);
                 if (!cancellationToken.IsCancellationRequested)
                 {
-                    _onStatus("Wolfx 连接已关闭，准备重连");
+                    _onStatus(Strings.WolfxReconnecting);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -109,15 +109,15 @@ internal sealed class WolfxEewClient
             }
             catch (WebSocketException exception)
             {
-                _onStatus($"Wolfx WebSocket 错误：{exception.Message}");
+                _onStatus(string.Format(Strings.WolfxSocketError, exception.Message));
             }
             catch (IOException exception)
             {
-                _onStatus($"Wolfx 接收错误：{exception.Message}");
+                _onStatus(string.Format(Strings.WolfxReceiveError, exception.Message));
             }
             catch (InvalidDataException exception)
             {
-                _onStatus($"Wolfx 报文错误：{exception.Message}");
+                _onStatus(string.Format(Strings.WolfxMessageError, exception.Message));
             }
             finally
             {
@@ -203,7 +203,7 @@ internal sealed class WolfxEewClient
 
             if (message.Length + result.Count > MaximumMessageBytes)
             {
-                throw new InvalidDataException($"单条报文超过 {MaximumMessageBytes} 字节上限。");
+                throw new InvalidDataException(string.Format(Strings.WolfxMessageSize, MaximumMessageBytes));
             }
 
             message.Write(buffer, 0, result.Count);
@@ -296,22 +296,22 @@ internal sealed class WolfxEewClient
                     if (announcedTime is null)
                     {
                         _onStatus(isCenc
-                            ? "忽略缺少有效发报时间的 CENC 预警报文"
-                            : "忽略缺少有效时间的 Wolfx 预警报文");
+                            ? Strings.CencMissingTime
+                            : Strings.WolfxMissingTime);
                         return;
                     }
 
                     var age = DateTimeOffset.UtcNow - announcedTime.Value;
                     if (age > options.MaximumAlertAge)
                     {
-                        _onStatus($"忽略过期 {(isCenc ? "CENC" : "JMA")} 预警缓存（{age.TotalSeconds:F0} 秒）");
+                        _onStatus(string.Format(Strings.StaleAlert, (isCenc ? "CENC" : "JMA"), age.TotalSeconds));
                         return;
                     }
                 }
 
                 if (!_clock.AcceptAlert(earthquake.PublishedAtUtc))
                 {
-                    _onStatus("回放等待带有效发布时间的推送");
+                    _onStatus(Strings.ReplayWaiting);
                     return;
                 }
                 _onEarthquake(earthquake);
@@ -319,7 +319,7 @@ internal sealed class WolfxEewClient
         }
         catch (JsonException exception)
         {
-            _onStatus($"Wolfx JSON 解析失败：{exception.Message}");
+            _onStatus(string.Format(Strings.WolfxJsonError, exception.Message));
         }
     }
 
@@ -377,7 +377,7 @@ internal sealed class WolfxEewClient
     private static EarthquakeInformation? TryParseJmaInformation(JsonElement root)
     {
         var eventId = JmaEewMessageParser.GetString(root, "EventID");
-        var title = ValueOrUnknown(JmaEewMessageParser.GetString(root, "Title"), "地震情報");
+        var title = ValueOrUnknown(JmaEewMessageParser.GetString(root, "Title"), Strings.JapanEvent);
         var flash = title == EarthquakeInformation.FlashTitle;
         var originTime = JmaEewMessageParser.GetJapanTime(root, "time_full") ??
                          JmaEewMessageParser.GetJapanTime(root, "time");
@@ -396,8 +396,8 @@ internal sealed class WolfxEewClient
         return new EarthquakeInformation(
             $"JMA:INFO:{eventId}",
             title,
-            ValueOrUnknown(JmaEewMessageParser.GetString(root, "location"), "震源地不明"),
-            ValueOrUnknown(JmaEewMessageParser.GetString(root, "magnitude"), "不明"),
+            ValueOrUnknown(JmaEewMessageParser.GetString(root, "location"), Strings.JapanUnknownEpicenter),
+            ValueOrUnknown(JmaEewMessageParser.GetString(root, "magnitude"), Strings.UnknownValue),
             FormatDepth(JmaEewMessageParser.GetString(root, "depth")),
             JmaEewMessageParser.GetString(root, "shindo"),
             JmaEewMessageParser.GetString(root, "info"),
@@ -427,8 +427,8 @@ internal sealed class WolfxEewClient
         var reportTime = CencEewMessageParser.GetChinaTime(root, "ReportTime");
         var reportType = JmaEewMessageParser.GetString(root, "type") switch
         {
-            "automatic" => "自动速报",
-            "reviewed" => "正式报告",
+            "automatic" => Strings.CencAutomatic,
+            "reviewed" => Strings.CencReviewed,
             _ => null
         };
         var location = JmaEewMessageParser.GetString(root, "location");
@@ -439,9 +439,9 @@ internal sealed class WolfxEewClient
 
         return new EarthquakeInformation(
             $"CENC:INFO:{eventId}",
-            "中国地震台网地震信息",
-            ValueOrUnknown(location, "震源位置待定"),
-            ValueOrUnknown(JmaEewMessageParser.GetString(root, "magnitude"), "不明"),
+            Strings.CencEvent,
+            ValueOrUnknown(location, Strings.PendingEpicenter),
+            ValueOrUnknown(JmaEewMessageParser.GetString(root, "magnitude"), Strings.UnknownValue),
             FormatDepth(JmaEewMessageParser.GetString(root, "depth")),
             JmaEewMessageParser.GetString(root, "intensity"),
             reportType,
@@ -482,7 +482,7 @@ internal sealed class WolfxEewClient
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            return "待定";
+            return Strings.PendingValue;
         }
 
         var normalized = value.Trim();
@@ -578,13 +578,13 @@ internal sealed class WolfxEewClient
             announcedTime = issuedAt ?? origin;
             var location = GetString(root, "Hypocenter");
             earthquake = new Earthquake(
-                ValueOrUnknown(location, ValueOrUnknown(GetString(root, "Title"), "震源地不明")),
+                ValueOrUnknown(location, ValueOrUnknown(GetString(root, "Title"), Strings.JapanUnknownEpicenter)),
                 magnitude,
                 depthKm,
                 latitude,
                 longitude,
                 origin ?? issuedAt ?? (clock ?? TimeProvider.System).GetUtcNow(),
-                isWarn ? "紧急地震警报" : isFinal ? "最终报" : "紧急地震预报",
+                isWarn ? Strings.EmergencyWarning : isFinal ? Strings.FinalReport : Strings.EmergencyForecast,
                 Shindo.Parse(GetString(root, "MaxIntensity")),
                 IntensityScale.Shindo,
                 eventId,
@@ -762,14 +762,14 @@ internal sealed class WolfxEewClient
             var location = JmaEewMessageParser.GetString(root, "HypoCenter");
             earthquake = new Earthquake(
                 string.IsNullOrWhiteSpace(location)
-                    ? "中国地震台网地震预警"
+                    ? Strings.CencWarning
                     : location,
                 magnitude,
                 depthKm,
                 latitude,
                 longitude,
                 originTime.Value,
-                "中国地震台网地震预警",
+                Strings.CencWarning,
                 maximumIntensity,
                 IntensityScale.Intensity,
                 $"CENC:{eventId}",

@@ -122,9 +122,9 @@ public sealed class MapCanvas : Control, IDisposable
     private bool _tilesChanged;
     private long _lastSnapshotMs;
     private long _renderFrameCount;
-    private string _baseMapStatus = "正在读取离线矢量地图";
+    private string _baseMapStatus = Strings.MapLoading;
 
-    public string MapStatus { get; private set; } = "正在读取离线矢量地图";
+    public string MapStatus { get; private set; } = Strings.MapLoading;
     internal event Action<double, double>? PointPicked;
 
     public MapCanvas() : this(AppSettings.Load(AppContext.BaseDirectory))
@@ -584,12 +584,12 @@ public sealed class MapCanvas : Control, IDisposable
     {
         if (_earthquake is null)
         {
-            return "等待地震信息";
+            return Strings.WaitingForEvent;
         }
 
         var ageSeconds = Math.Max(0, (EventClock.GetUtcNow() - _earthquake.OriginTimeUtc).TotalSeconds);
-        return $"P 波 {FormatWaveStatus(WaveTravel.For(_earthquake, true), ageSeconds)}  ·  " +
-               $"S 波 {FormatWaveStatus(WaveTravel.For(_earthquake, false), ageSeconds)}";
+        return string.Format(Strings.PWaveStatus, FormatWaveStatus(WaveTravel.For(_earthquake, true), ageSeconds)) +
+               string.Format(Strings.SWaveStatus, FormatWaveStatus(WaveTravel.For(_earthquake, false), ageSeconds));
     }
 
     private void Advance(TimeSpan timestamp)
@@ -1373,13 +1373,13 @@ public sealed class MapCanvas : Control, IDisposable
         try
         {
             var regions = load();
-            return (regions, $"{label} {regions.Count} 个");
+            return (regions, string.Format(Strings.RegionCount, label, regions.Count));
         }
         catch (Exception exception) when (
             exception is IOException or System.Text.Json.JsonException or InvalidDataException or
                 UnauthorizedAccessException or InvalidOperationException)
         {
-            return ([], $"{label}加载失败：{exception.Message}");
+            return ([], string.Format(Strings.RegionLoadError, label, exception.Message));
         }
     }
 
@@ -1438,10 +1438,10 @@ public sealed class MapCanvas : Control, IDisposable
         {
             var regionsPath = _settings.IntensityRegionsGeoJsonPath;
             var taiwanPath = _settings.TaiwanRegionsGeoJsonPath;
-            var japan = LoadRegions("日本震度区划", () => GeoJsonLoader.LoadSeismicRegions(regionsPath));
-            var taiwan = LoadRegions("台湾震度区划", () => GeoJsonLoader.LoadTaiwanRegions(taiwanPath));
+            var japan = LoadRegions(Strings.JapanRegions, () => GeoJsonLoader.LoadSeismicRegions(regionsPath));
+            var taiwan = LoadRegions(Strings.TaiwanRegions, () => GeoJsonLoader.LoadTaiwanRegions(taiwanPath));
             var hasTaiwan = taiwan.Regions.Count > 0;
-            var counties = LoadRegions("中国县级地图", () => TopoJsonSeismicRegionLoader.Load(
+            var counties = LoadRegions(Strings.ChinaCounties, () => TopoJsonSeismicRegionLoader.Load(
                 _settings.ChinaCountiesTopoJsonPath,
                 _settings.ChinaCountyOffsetLongitude,
                 _settings.ChinaCountyOffsetLatitude,
@@ -1476,7 +1476,7 @@ public sealed class MapCanvas : Control, IDisposable
             }
             _intensityLayers = layers.ToArray();
             UpdateIntensityLayers();
-            _baseMapStatus = $"已加载 {tileSources.Length} 个底图文件、{features.Count} 个要素、" +
+            _baseMapStatus = string.Format(Strings.BaseMapSummary, tileSources.Length, features.Count) +
                              $"{japan.Status}、{counties.Status}、{taiwan.Status}";
             if (_settings.SimulationEnabled || (_settings.WolfxEnabled && _settings.JmaTsunamiEnabled))
                 LoadTsunamiLayer();
@@ -1488,7 +1488,7 @@ public sealed class MapCanvas : Control, IDisposable
                 InvalidDataException or
                 UnauthorizedAccessException)
         {
-            _baseMapStatus = $"离线地图不可用：{exception.Message}";
+            _baseMapStatus = string.Format(Strings.MapUnavailable, exception.Message);
             UpdateMapStatus();
         }
     }
@@ -1503,7 +1503,7 @@ public sealed class MapCanvas : Control, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
-            MapStatus = $"地图瓦片生成失败：{message}";
+            MapStatus = string.Format(Strings.TileError, message);
             InvalidateVisual();
         });
     }
@@ -1517,7 +1517,7 @@ public sealed class MapCanvas : Control, IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
             System.Text.Json.JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException)
         {
-            _baseMapStatus += $"；海啸区划加载失败：{ex.Message}";
+            _baseMapStatus += string.Format(Strings.TsunamiMapError, ex.Message);
         }
     }
 
@@ -1526,7 +1526,7 @@ public sealed class MapCanvas : Control, IDisposable
         MapStatus = _baseMapStatus;
         if (_settings.Debug && _earthquakes.Length > 0 && _intensityLayers.Length > 0)
         {
-            var prefix = _earthquakes.Length > 1 ? $"多地震合并估算（{_earthquakes.Length} 场）：" : "";
+            var prefix = _earthquakes.Length > 1 ? string.Format(Strings.CombinedForecast, _earthquakes.Length) : "";
             MapStatus += Environment.NewLine + prefix +
                          string.Join("；", _intensityLayers.Select(layer => layer.ForecastSummary));
         }
@@ -1932,7 +1932,7 @@ public sealed class MapCanvas : Control, IDisposable
     }
 
     private static string FormatWaveStatus(WaveTravel.Curve curve, double seconds)
-        => curve.Radius(seconds) is double radius ? $"{radius:F0} km" : $"未到地表 {curve.Progress(seconds):P0}";
+        => curve.Radius(seconds) is double radius ? $"{radius:F0} km" : string.Format(Strings.WaveUnderground, curve.Progress(seconds));
 
     private static (double Sin, double Cos)[] CreateWaveBearings(int count)
     {

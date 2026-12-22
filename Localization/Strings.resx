@@ -1,0 +1,468 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="ActiveTsunami" xml:space="preserve"><value>当前有真实海啸注意报或警报，暂停模拟</value></data>
+  <data name="Advanced" xml:space="preserve"><value>高级</value></data>
+  <data name="AdvancedWarning" xml:space="preserve"><value>请谨慎修改高级设置。错误的参数可能导致漏报、接收过期预警、估算偏差或县界错位。建议先备份当前配置文件。</value></data>
+  <data name="Advisory" xml:space="preserve"><value>地震预警（预报）</value></data>
+  <data name="AdvisoryLevel" xml:space="preserve"><value>海啸注意报</value></data>
+  <data name="Afternoon" xml:space="preserve"><value>午後</value></data>
+  <data name="AppTitle" xml:space="preserve"><value>QuakeO 地震预警</value></data>
+  <data name="ApplySelection" xml:space="preserve"><value>应用到已选地区</value></data>
+  <data name="Area" xml:space="preserve"><value>地区</value></data>
+  <data name="AreaCount" xml:space="preserve"><value>已选 {0} / {1} 区</value></data>
+  <data name="ArrivalConfirmed" xml:space="preserve"><value>已到达</value></data>
+  <data name="ArrivalHelp" xml:space="preserve"><value>首波可填当天 HH:mm、yyyy-MM-dd HH:mm、+分钟、即将到达、可能到达或已到达。留空显示 —。</value></data>
+  <data name="ArrivalJapan" xml:space="preserve"><value>首波预计到达（日本时间）</value></data>
+  <data name="ArrivalPlaceholder" xml:space="preserve"><value>HH:mm 或 +分钟</value></data>
+  <data name="ArrivalPossible" xml:space="preserve"><value>可能到达</value></data>
+  <data name="ArrivalSoon" xml:space="preserve"><value>即将到达</value></data>
+  <data name="Arrived" xml:space="preserve"><value>已抵达</value></data>
+  <data name="AudioBlockLength" xml:space="preserve"><value>WAV 块长度无效：{0}</value></data>
+  <data name="AudioBlockSize" xml:space="preserve"><value>WAV 块过大：{0}</value></data>
+  <data name="AudioCleanupFailed" xml:space="preserve"><value>无法清理临时音效文件：{0}</value></data>
+  <data name="AudioFormat" xml:space="preserve"><value>不支持的 WAV 格式：{0}</value></data>
+  <data name="AudioFormatBlock" xml:space="preserve"><value>WAV 格式块无效：{0}</value></data>
+  <data name="AudioHeader" xml:space="preserve"><value>WAV 文件头无效：{0}</value></data>
+  <data name="AudioLinuxFailed" xml:space="preserve"><value>PipeWire、PulseAudio 和 ALSA 播放器均不可用或播放失败。{0}</value></data>
+  <data name="AudioMissing" xml:space="preserve"><value>音效文件不存在：{0}</value></data>
+  <data name="AudioPlaybackFailed" xml:space="preserve"><value>音效播放失败：{0}</value></data>
+  <data name="AudioPlayerExit" xml:space="preserve"><value>{0} 退出代码为 {1}。</value></data>
+  <data name="AudioPlayerStart" xml:space="preserve"><value>无法启动音频播放器：{0}</value></data>
+  <data name="AudioSampleRate" xml:space="preserve"><value>音效采样率不一致，无法混音。</value></data>
+  <data name="AudioUnsupported" xml:space="preserve"><value>当前平台没有配置 WAV 播放后端。</value></data>
+  <data name="AudioWindowsFailed" xml:space="preserve"><value>Windows WAV 播放失败。</value></data>
+  <data name="AutoSave" xml:space="preserve"><value>自动保存已开启 · 更改即时生效</value></data>
+  <data name="BaseMapSummary" xml:space="preserve"><value>已加载 {0} 个底图文件、{1} 个要素、</value></data>
+  <data name="BelowThreshold" xml:space="preserve"><value>未达显示阈值</value></data>
+  <data name="Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="CencAutomatic" xml:space="preserve"><value>自动速报</value></data>
+  <data name="CencEvent" xml:space="preserve"><value>中国地震台网地震信息</value></data>
+  <data name="CencMissingTime" xml:space="preserve"><value>忽略缺少有效发报时间的 CENC 预警报文</value></data>
+  <data name="CencReviewed" xml:space="preserve"><value>正式报告</value></data>
+  <data name="CencSource" xml:space="preserve"><value>CENC</value></data>
+  <data name="CencWarning" xml:space="preserve"><value>中国地震台网地震预警</value></data>
+  <data name="Centimeters" xml:space="preserve"><value>cm</value></data>
+  <data name="CheckEndpoint" xml:space="preserve"><value>2. 核对当前配置文件中 [wolfx] 的 websocket_url，确认地址、端口和路径正确。</value></data>
+  <data name="CheckNetwork" xml:space="preserve"><value>1. 检查网络连接，确认推送服务已启动。</value></data>
+  <data name="CheckProxy" xml:space="preserve"><value>3. 检查代理和防火墙是否允许连接该服务。</value></data>
+  <data name="ChinaCounties" xml:space="preserve"><value>中国县级地图</value></data>
+  <data name="ChinaForecast" xml:space="preserve"><value>县级预计烈度</value></data>
+  <data name="Choice5Strong" xml:space="preserve"><value>5 强</value></data>
+  <data name="Choice5Weak" xml:space="preserve"><value>5 弱</value></data>
+  <data name="Choice6Strong" xml:space="preserve"><value>6 强</value></data>
+  <data name="Choice6Weak" xml:space="preserve"><value>6 弱</value></data>
+  <data name="ChooseColor" xml:space="preserve"><value>点击选择颜色</value></data>
+  <data name="ChooseField" xml:space="preserve"><value>选择{0}</value></data>
+  <data name="ClearSelection" xml:space="preserve"><value>清空选择</value></data>
+  <data name="CoastalEstimate" xml:space="preserve"><value>沿岸で推定された津波</value></data>
+  <data name="ColorHelp" xml:space="preserve"><value>点击色块选择颜色，或输入 #RRGGBB 或 #AARRGGBB。更改自动保存。</value></data>
+  <data name="CombinedForecast" xml:space="preserve"><value>多地震合并估算（{0} 场）：</value></data>
+  <data name="ConfigChanged" xml:space="preserve"><value>配置文件已被外部修改，请关闭并重新打开设置</value></data>
+  <data name="ConfigInvalid" xml:space="preserve"><value>配置文件不是有效的 TOML</value></data>
+  <data name="ConfirmRisk" xml:space="preserve"><value>我已了解风险，启用高级设置</value></data>
+  <data name="ConnectionTimeout" xml:space="preserve"><value>连接超时</value></data>
+  <data name="DayPeriod" xml:space="preserve"><value>{0}日
+{1}</value></data>
+  <data name="Depth" xml:space="preserve"><value>深度</value></data>
+  <data name="DepthLabel" xml:space="preserve"><value>深度 {0}</value></data>
+  <data name="DepthUnit" xml:space="preserve"><value>深度 (km)</value></data>
+  <data name="DevelopmentConfig" xml:space="preserve"><value>开发模式 · config.local.toml · {0}</value></data>
+  <data name="Disabled" xml:space="preserve"><value>关闭</value></data>
+  <data name="Done" xml:space="preserve"><value>完成</value></data>
+  <data name="Editing" xml:space="preserve"><value>正在编辑…</value></data>
+  <data name="Elapsed" xml:space="preserve"><value>波前已传播时间</value></data>
+  <data name="ElapsedUnit" xml:space="preserve"><value>波前已传播 (秒)</value></data>
+  <data name="EmergencyForecast" xml:space="preserve"><value>紧急地震预报</value></data>
+  <data name="EmergencyWarning" xml:space="preserve"><value>紧急地震警报</value></data>
+  <data name="EmptyEventName" xml:space="preserve"><value>事件名称不能为空。</value></data>
+  <data name="Enabled" xml:space="preserve"><value>开启</value></data>
+  <data name="EnterNumber" xml:space="preserve"><value>请输入{0}的{1}</value></data>
+  <data name="EventInfo" xml:space="preserve"><value>地震信息</value></data>
+  <data name="EventName" xml:space="preserve"><value>事件名称</value></data>
+  <data name="ExpectedIntensity" xml:space="preserve"><value>预计最大烈度</value></data>
+  <data name="ExpectedShindo" xml:space="preserve"><value>预计最大震度</value></data>
+  <data name="FieldError" xml:space="preserve"><value>{0} · {1}。本项未应用，关闭时将放弃无效输入。</value></data>
+  <data name="FinalReport" xml:space="preserve"><value>最终报</value></data>
+  <data name="FirstConfirmed" xml:space="preserve"><value>すでに到達</value></data>
+  <data name="FirstImminent" xml:space="preserve"><value>すぐ来る</value></data>
+  <data name="FirstPossible" xml:space="preserve"><value>到達か</value></data>
+  <data name="FirstWave" xml:space="preserve"><value>第１波予想</value></data>
+  <data name="ForecastLevel" xml:space="preserve"><value>海啸预报</value></data>
+  <data name="ForecastSummary" xml:space="preserve"><value>{0}：{1}/{2} 区，{3}</value></data>
+  <data name="FpsPending" xml:space="preserve"><value>-- FPS</value></data>
+  <data name="FrameRate" xml:space="preserve"><value>{0:F0} FPS</value></data>
+  <data name="Generate" xml:space="preserve"><value>生成预警</value></data>
+  <data name="GeoFeatures" xml:space="preserve"><value>GeoJSON must be a FeatureCollection with a features array: {0}</value></data>
+  <data name="GeoMissingDirectory" xml:space="preserve"><value>GeoJSON directory does not exist: {0}</value></data>
+  <data name="GeoMissingFiles" xml:space="preserve"><value>No GeoJSON files found in: {0}</value></data>
+  <data name="Group_Advanced" xml:space="preserve"><value>高级设置</value></data>
+  <data name="Group_Alerts" xml:space="preserve"><value>预警与聚焦</value></data>
+  <data name="Group_Display" xml:space="preserve"><value>界面与显示</value></data>
+  <data name="Group_Intensity" xml:space="preserve"><value>烈度与震度</value></data>
+  <data name="Group_Location" xml:space="preserve"><value>所在地</value></data>
+  <data name="Group_Map" xml:space="preserve"><value>地图与地震波</value></data>
+  <data name="Group_Simulation" xml:space="preserve"><value>模拟</value></data>
+  <data name="Group_Sounds" xml:space="preserve"><value>声音</value></data>
+  <data name="Group_Sources" xml:space="preserve"><value>数据来源</value></data>
+  <data name="Group_Tsunami" xml:space="preserve"><value>海啸</value></data>
+  <data name="HeightPlaceholder" xml:space="preserve"><value>如 3.5</value></data>
+  <data name="HintPress" xml:space="preserve"><value>按</value></data>
+  <data name="HintSettings" xml:space="preserve"><value>打开设置</value></data>
+  <data name="Integer" xml:space="preserve"><value>整数</value></data>
+  <data name="InvalidArrival" xml:space="preserve"><value>首波请填日本时间、+0 至 +1440、即将到达、可能到达或已到达</value></data>
+  <data name="InvalidColor" xml:space="preserve"><value>请输入六位或八位十六进制颜色，如 #FFCC00 或 #80FFCC00</value></data>
+  <data name="InvalidEndpointHint" xml:space="preserve"><value>推送地址无效。请使用 ws:// 或 wss:// 开头的地址，修改配置后重启 QuakeO。</value></data>
+  <data name="InvalidNumber" xml:space="preserve"><value>{0}请输入 {1} 至 {2} 之间的有效数字。</value></data>
+  <data name="InvalidPath" xml:space="preserve"><value>程序路径不能包含换行</value></data>
+  <data name="InvalidSerial" xml:space="preserve"><value>序列报数请输入正整数，或留空表示未提供。</value></data>
+  <data name="InvalidTaiwanAreas" xml:space="preserve"><value>台湾区划应包含本岛及澎湖的 20 个县市。</value></data>
+  <data name="InvalidWaveHeight" xml:space="preserve"><value>最大波高请填大于 0 的数值，单位为米</value></data>
+  <data name="InvalidWebSocket" xml:space="preserve"><value>请输入完整的 ws:// 或 wss:// 地址</value></data>
+  <data name="IssueFinal" xml:space="preserve"><value>作为最终报发布</value></data>
+  <data name="IssueSimulation" xml:space="preserve"><value>发布模拟预警</value></data>
+  <data name="IssueWarning" xml:space="preserve"><value>作为警报发布（未勾选时作为预报）</value></data>
+  <data name="JapanAdvisory" xml:space="preserve"><value>緊急地震速報（予報）</value></data>
+  <data name="JapanClockFormat" xml:space="preserve"><value>HH:mm:ss</value></data>
+  <data name="JapanDepth" xml:space="preserve"><value>深さ {0}</value></data>
+  <data name="JapanDetected" xml:space="preserve"><value>検知 {0:yyyy/MM/dd HH:mm}</value></data>
+  <data name="JapanEvent" xml:space="preserve"><value>地震情報</value></data>
+  <data name="JapanExpectedShindo" xml:space="preserve"><value>予想最大震度</value></data>
+  <data name="JapanFetching" xml:space="preserve"><value>日本 取得中</value></data>
+  <data name="JapanFinal" xml:space="preserve"><value>最終報</value></data>
+  <data name="JapanFlash" xml:space="preserve"><value>震度速報</value></data>
+  <data name="JapanFlashObserved" xml:space="preserve"><value>震度３以上を観測</value></data>
+  <data name="JapanFlashRegions" xml:space="preserve"><value>最大震度を観測した地域</value></data>
+  <data name="JapanForecast" xml:space="preserve"><value>日本预计震度</value></data>
+  <data name="JapanInvestigating" xml:space="preserve"><value>震源は調査中です</value></data>
+  <data name="JapanMajorWarning" xml:space="preserve"><value>大津波警報</value></data>
+  <data name="JapanMissing" xml:space="preserve"><value>日本 未取得</value></data>
+  <data name="JapanObserved" xml:space="preserve"><value>日本 実測</value></data>
+  <data name="JapanPeakShindo" xml:space="preserve"><value>最大震度</value></data>
+  <data name="JapanPending" xml:space="preserve"><value>調査中</value></data>
+  <data name="JapanRegions" xml:space="preserve"><value>日本震度区划</value></data>
+  <data name="JapanSerial" xml:space="preserve"><value>第 {0} 報</value></data>
+  <data name="JapanTimeLabel" xml:space="preserve"><value>日本時間</value></data>
+  <data name="JapanTimeZone" xml:space="preserve"><value>JST</value></data>
+  <data name="JapanTsunamiAdvisory" xml:space="preserve"><value>津波注意報</value></data>
+  <data name="JapanTsunamiForecast" xml:space="preserve"><value>津波予報</value></data>
+  <data name="JapanTsunamiWarning" xml:space="preserve"><value>津波警報</value></data>
+  <data name="JapanUnknownEpicenter" xml:space="preserve"><value>震源地不明</value></data>
+  <data name="JapanWarning" xml:space="preserve"><value>緊急地震速報（警報）</value></data>
+  <data name="JmaInvalidCatalog" xml:space="preserve"><value>JMA 地震目录格式无效</value></data>
+  <data name="JmaOffline" xml:space="preserve"><value>无法连接到JMA官方</value></data>
+  <data name="JmaSource" xml:space="preserve"><value>JMA</value></data>
+  <data name="Latitude" xml:space="preserve"><value>纬度</value></data>
+  <data name="LegendIntensity" xml:space="preserve"><value>烈度</value></data>
+  <data name="LegendShindo" xml:space="preserve"><value>震度</value></data>
+  <data name="Level" xml:space="preserve"><value>警报等级</value></data>
+  <data name="LocalClock" xml:space="preserve"><value>{0}{1:yyyy-MM-dd HH:mm:ss}</value></data>
+  <data name="LocalIntensity" xml:space="preserve"><value>预估本地烈度</value></data>
+  <data name="LocalPeakIntensity" xml:space="preserve"><value>本地预估最大烈度</value></data>
+  <data name="LocalPeakShindo" xml:space="preserve"><value>本地预估最大震度</value></data>
+  <data name="LocalShindo" xml:space="preserve"><value>预估本地震度</value></data>
+  <data name="LocationError" xml:space="preserve"><value>无法设置所在地 · {0}</value></data>
+  <data name="LocationSaved" xml:space="preserve"><value>已保存坐标 · 打开「启用所在地」后显示标记和本地提醒</value></data>
+  <data name="Longitude" xml:space="preserve"><value>经度</value></data>
+  <data name="Magnitude" xml:space="preserve"><value>震级</value></data>
+  <data name="MagnitudeFormat" xml:space="preserve"><value>M{0}</value></data>
+  <data name="MagnitudeUnit" xml:space="preserve"><value>震级 (M)</value></data>
+  <data name="MajorWarning" xml:space="preserve"><value>大海啸警报</value></data>
+  <data name="MapLoading" xml:space="preserve"><value>正在读取离线矢量地图</value></data>
+  <data name="MapUnavailable" xml:space="preserve"><value>离线地图不可用：{0}</value></data>
+  <data name="MaxIntensity" xml:space="preserve"><value>最大烈度</value></data>
+  <data name="MaximumWave" xml:space="preserve"><value>最大予想</value></data>
+  <data name="MissingCoastline" xml:space="preserve"><value>海啸区划缺少有效海岸线</value></data>
+  <data name="MissingExecutable" xml:space="preserve"><value>无法确定程序路径</value></data>
+  <data name="MissingSegments" xml:space="preserve"><value>{0} 区缺少地图线段</value></data>
+  <data name="MissingTsunamiMap" xml:space="preserve"><value>海啸区划不可用</value></data>
+  <data name="Mixed" xml:space="preserve"><value>混合</value></data>
+  <data name="ModelEstimate" xml:space="preserve"><value>模型估算</value></data>
+  <data name="MonitorRetry" xml:space="preserve"><value>強震モニタ重试中（{0}）</value></data>
+  <data name="MonitorStale" xml:space="preserve"><value>強震モニタ数据已过期</value></data>
+  <data name="MonitorStatus" xml:space="preserve"><value>強震モニタ（Yahoo! JAPAN / NIED）{0} 站 {1:HH:mm:ss} JST</value></data>
+  <data name="Morning" xml:space="preserve"><value>午前</value></data>
+  <data name="NamedError" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="NiedStyle" xml:space="preserve"><value>NIED</value></data>
+  <data name="NoRegions" xml:space="preserve"><value>无分区数据</value></data>
+  <data name="NoResults" xml:space="preserve"><value>未找到匹配项，请尝试其他关键词</value></data>
+  <data name="NotSet" xml:space="preserve"><value>未设置</value></data>
+  <data name="Number" xml:space="preserve"><value>数值</value></data>
+  <data name="NumberRange" xml:space="preserve"><value>{0} 至 {1}</value></data>
+  <data name="ObservedJapan" xml:space="preserve"><value>日本实测震度：{0} 区</value></data>
+  <data name="ObservedTsunami" xml:space="preserve"><value>観測された津波</value></data>
+  <data name="OfflineMap" xml:space="preserve"><value>离线地图</value></data>
+  <data name="OffshoreObservation" xml:space="preserve"><value>沖合で観測された津波</value></data>
+  <data name="OriginTimeFormat" xml:space="preserve"><value>yyyy/MM/dd HH:mm:ss</value></data>
+  <data name="OtherCounties" xml:space="preserve"><value>（{0}等 {1} 个县市）</value></data>
+  <data name="OtherRegions" xml:space="preserve"><value>{0}ほか{1}地域</value></data>
+  <data name="PWaveStatus" xml:space="preserve"><value>P 波 {0}  ·  </value></data>
+  <data name="PageCount" xml:space="preserve"><value>{0} / {1}</value></data>
+  <data name="PathTooLong" xml:space="preserve"><value>程序路径过长，请移到较短的路径后重试</value></data>
+  <data name="PeakBand" xml:space="preserve"><value>最高 {0}</value></data>
+  <data name="PendingEpicenter" xml:space="preserve"><value>震源位置待定</value></data>
+  <data name="PendingRestart" xml:space="preserve"><value>已保存 · {0} 项等待重启</value></data>
+  <data name="PendingValue" xml:space="preserve"><value>待定</value></data>
+  <data name="PickEpicenter" xml:space="preserve"><value>单击选择模拟震央  ·  滚轮缩放  ·  左键拖动  ·  Esc 取消</value></data>
+  <data name="PickLocation" xml:space="preserve"><value>从地图选择所在地</value></data>
+  <data name="PickOnMap" xml:space="preserve"><value>在地图上选取震央</value></data>
+  <data name="PickSite" xml:space="preserve"><value>单击选择所在地  ·  滚轮缩放  ·  左键拖动  ·  Esc 取消</value></data>
+  <data name="ProxyAddress" xml:space="preserve"><value>系统代理地址无效</value></data>
+  <data name="ProxyQuery" xml:space="preserve"><value>系统代理查询失败</value></data>
+  <data name="ReadConfigError" xml:space="preserve"><value>无法读取当前配置文件 · {0}</value></data>
+  <data name="RegionCount" xml:space="preserve"><value>{0} {1} 个</value></data>
+  <data name="RegionLoadError" xml:space="preserve"><value>{0}加载失败：{1}</value></data>
+  <data name="RegionSeparator" xml:space="preserve"><value>・</value></data>
+  <data name="RegionsLoaded" xml:space="preserve"><value>{0}：已加载 {1} 个区划</value></data>
+  <data name="ReplayBadge" xml:space="preserve"><value>【回放】</value></data>
+  <data name="ReplayClock" xml:space="preserve"><value>回放 · {0:yyyy-MM-dd HH:mm:ss zzz}</value></data>
+  <data name="ReplayDisconnected" xml:space="preserve"><value>连接已变化，请取消后重新打开</value></data>
+  <data name="ReplayEmpty" xml:space="preserve"><value>请输入消息内容</value></data>
+  <data name="ReplayHint" xml:space="preserve"><value>Enter 发送 · Esc 取消</value></data>
+  <data name="ReplayPlaceholder" xml:space="preserve"><value>输入要发送的文本或 JSON</value></data>
+  <data name="ReplayPrefix" xml:space="preserve"><value>回放 </value></data>
+  <data name="ReplaySent" xml:space="preserve"><value>回放消息已发送</value></data>
+  <data name="ReplayTitle" xml:space="preserve"><value>回放 · 发送 WebSocket 消息</value></data>
+  <data name="ReplayWaiting" xml:space="preserve"><value>回放等待带有效发布时间的推送</value></data>
+  <data name="ReportNumber" xml:space="preserve"><value>序列报数</value></data>
+  <data name="RequiredField" xml:space="preserve"><value>此项不能为空</value></data>
+  <data name="RestartButton" xml:space="preserve"><value>重启 QuakeO  ·  {0}</value></data>
+  <data name="RestartError" xml:space="preserve"><value>无法重启 · {0}</value></data>
+  <data name="RestartFailed" xml:space="preserve"><value>无法启动新进程</value></data>
+  <data name="RestartRequired" xml:space="preserve"><value>需重启</value></data>
+  <data name="SWaveStatus" xml:space="preserve"><value>S 波 {0}</value></data>
+  <data name="SaveHelp" xml:space="preserve"><value>更改自动保存，标有「需重启」的设置将在重启后生效。</value></data>
+  <data name="SaveMismatch" xml:space="preserve"><value>无法确认保存后的值</value></data>
+  <data name="SearchResults" xml:space="preserve"><value>搜索结果 · {0}</value></data>
+  <data name="Seconds" xml:space="preserve"><value>{0}秒</value></data>
+  <data name="SelectAll" xml:space="preserve"><value>全选</value></data>
+  <data name="SelectArea" xml:space="preserve"><value>请至少选择一个地区</value></data>
+  <data name="SelectedEpicenter" xml:space="preserve"><value>已选取震央：{0}, {1}</value></data>
+  <data name="Send" xml:space="preserve"><value>发送</value></data>
+  <data name="SendFailed" xml:space="preserve"><value>发送失败，请检查 WebSocket 连接</value></data>
+  <data name="Sending" xml:space="preserve"><value>正在发送…</value></data>
+  <data name="SerialReport" xml:space="preserve"><value>第 {0} 报</value></data>
+  <data name="Setting_alerts_event_destruction_countdown_seconds" xml:space="preserve"><value>预警销毁倒计时</value></data>
+  <data name="Setting_alerts_event_destruction_countdown_secondsHint" xml:space="preserve"><value>秒。影响横波覆盖后预警的保留时间。</value></data>
+  <data name="Setting_alerts_focus_seconds" xml:space="preserve"><value>每条预警聚焦时长</value></data>
+  <data name="Setting_alerts_focus_secondsHint" xml:space="preserve"><value>秒</value></data>
+  <data name="Setting_alerts_focus_transition_seconds" xml:space="preserve"><value>镜头切换时长</value></data>
+  <data name="Setting_alerts_focus_transition_secondsHint" xml:space="preserve"><value>秒，0 表示立即切换</value></data>
+  <data name="Setting_alerts_information_display_seconds" xml:space="preserve"><value>地震信息显示时长</value></data>
+  <data name="Setting_alerts_information_display_secondsHint" xml:space="preserve"><value>无活跃预警时，秒</value></data>
+  <data name="Setting_alerts_information_display_seconds_with_active_alerts" xml:space="preserve"><value>预警期间信息显示时长</value></data>
+  <data name="Setting_alerts_information_display_seconds_with_active_alertsHint" xml:space="preserve"><value>秒</value></data>
+  <data name="Setting_alerts_jma_final_report_timeout_seconds" xml:space="preserve"><value>JMA 最终报等待时长</value></data>
+  <data name="Setting_alerts_jma_final_report_timeout_secondsHint" xml:space="preserve"><value>秒。从下一报起使用，过短可能提前结束预警。</value></data>
+  <data name="Setting_alerts_popup_on_earthquake_warning" xml:space="preserve"><value>地震警报时弹出窗口</value></data>
+  <data name="Setting_alerts_popup_on_local_felt" xml:space="preserve"><value>本地有感时弹出窗口</value></data>
+  <data name="Setting_alerts_popup_on_local_strong" xml:space="preserve"><value>本地强有感时弹出窗口</value></data>
+  <data name="Setting_alerts_popup_on_tsunami_warning" xml:space="preserve"><value>海啸警报或升级时弹出窗口</value></data>
+  <data name="Setting_app_auto_start" xml:space="preserve"><value>开机自启</value></data>
+  <data name="Setting_app_auto_startHint" xml:space="preserve"><value>当前用户登录 Windows 或 Linux 桌面时自动启动 QuakeO</value></data>
+  <data name="Setting_app_fullscreen" xml:space="preserve"><value>全屏显示</value></data>
+  <data name="Setting_app_minimize_on_auto_start" xml:space="preserve"><value>开机自启后最小化窗口</value></data>
+  <data name="Setting_app_minimize_on_auto_startHint" xml:space="preserve"><value>仅在开机自启时生效，手动打开或重启时正常显示</value></data>
+  <data name="Setting_colors_boundary" xml:space="preserve"><value>地图边界颜色</value></data>
+  <data name="Setting_colors_china_intensity_1" xml:space="preserve"><value>烈度 1</value></data>
+  <data name="Setting_colors_china_intensity_3" xml:space="preserve"><value>烈度 3</value></data>
+  <data name="Setting_colors_intensity_overlay_opacity" xml:space="preserve"><value>图层不透明度</value></data>
+  <data name="Setting_colors_intensity_overlay_opacityHint" xml:space="preserve"><value>0 为透明，1 为不透明</value></data>
+  <data name="Setting_colors_land" xml:space="preserve"><value>陆地颜色</value></data>
+  <data name="Setting_colors_ocean" xml:space="preserve"><value>海洋颜色</value></data>
+  <data name="Setting_colors_p_wave" xml:space="preserve"><value>纵波颜色</value></data>
+  <data name="Setting_colors_s_wave" xml:space="preserve"><value>横波颜色 · 预报</value></data>
+  <data name="Setting_colors_s_wave_warning" xml:space="preserve"><value>横波颜色 · 警报</value></data>
+  <data name="Setting_colors_shindo_1" xml:space="preserve"><value>烈度 2 · 震度 1</value></data>
+  <data name="Setting_colors_shindo_2" xml:space="preserve"><value>烈度 4 · 震度 2</value></data>
+  <data name="Setting_colors_shindo_3" xml:space="preserve"><value>烈度 5 · 震度 3</value></data>
+  <data name="Setting_colors_shindo_4" xml:space="preserve"><value>烈度 6 · 震度 4</value></data>
+  <data name="Setting_colors_shindo_5_strong" xml:space="preserve"><value>烈度 8 · 震度 5 强</value></data>
+  <data name="Setting_colors_shindo_5_weak" xml:space="preserve"><value>烈度 7 · 震度 5 弱</value></data>
+  <data name="Setting_colors_shindo_6_strong" xml:space="preserve"><value>震度 6 强</value></data>
+  <data name="Setting_colors_shindo_6_weak" xml:space="preserve"><value>烈度 9 · 震度 6 弱</value></data>
+  <data name="Setting_colors_shindo_7" xml:space="preserve"><value>烈度 ≥ 10 · 震度 7</value></data>
+  <data name="Setting_display_debug" xml:space="preserve"><value>调试面板</value></data>
+  <data name="Setting_display_debugHint" xml:space="preserve"><value>在左下角显示连接、地图和运行信息</value></data>
+  <data name="Setting_display_history_latest_scale" xml:space="preserve"><value>最新地震信息显示倍数</value></data>
+  <data name="Setting_display_history_latest_scaleHint" xml:space="preserve"><value>右侧信息栏中最新一条的大小，0.5 至 3，设为 1 时与其他条目等大</value></data>
+  <data name="Setting_display_history_slide_in_ms" xml:space="preserve"><value>信息栏滑入时长</value></data>
+  <data name="Setting_display_history_slide_in_msHint" xml:space="preserve"><value>毫秒，0 表示立即显示</value></data>
+  <data name="Setting_display_history_slide_out_ms" xml:space="preserve"><value>信息栏滑出时长</value></data>
+  <data name="Setting_display_history_slide_out_msHint" xml:space="preserve"><value>毫秒，0 表示立即隐藏</value></data>
+  <data name="Setting_display_show_cenc_source" xml:space="preserve"><value>显示 CENC 来源标签</value></data>
+  <data name="Setting_display_show_fps" xml:space="preserve"><value>显示帧率</value></data>
+  <data name="Setting_display_show_fpsHint" xml:space="preserve"><value>在右上角显示 FPS</value></data>
+  <data name="Setting_display_show_jma_source" xml:space="preserve"><value>显示 JMA 来源标签</value></data>
+  <data name="Setting_display_tsunami_max_rows" xml:space="preserve"><value>每页最多行数</value></data>
+  <data name="Setting_display_tsunami_max_rowsHint" xml:space="preserve"><value>包括分组标题，至少 2 行</value></data>
+  <data name="Setting_display_tsunami_page_seconds" xml:space="preserve"><value>换页间隔</value></data>
+  <data name="Setting_display_tsunami_page_secondsHint" xml:space="preserve"><value>秒</value></data>
+  <data name="Setting_intensity_china_intensity_bias" xml:space="preserve"><value>中国烈度修正值</value></data>
+  <data name="Setting_intensity_china_intensity_biasHint" xml:space="preserve"><value>影响本地提醒和县级估算，−4 至 4</value></data>
+  <data name="Setting_intensity_china_minimum_intensity" xml:space="preserve"><value>最低显示烈度</value></data>
+  <data name="Setting_intensity_china_minimum_intensityHint" xml:space="preserve"><value>中国县级图层，1 – 12。提高后将隐藏较弱区域。</value></data>
+  <data name="Setting_intensity_finite_source_distance_factor" xml:space="preserve"><value>有限震源距离系数</value></data>
+  <data name="Setting_intensity_finite_source_distance_factorHint" xml:space="preserve"><value>Mw 8.2 以上使用，0 – 1</value></data>
+  <data name="Setting_intensity_site_amplification" xml:space="preserve"><value>场地放大系数</value></data>
+  <data name="Setting_intensity_site_amplificationHint" xml:space="preserve"><value>影响日本和中国县级估算，0.1 – 10</value></data>
+  <data name="Setting_jma_flash_enabled" xml:space="preserve"><value>直连 JMA 震度速報</value></data>
+  <data name="Setting_kyoshin_monitor_enabled" xml:space="preserve"><value>显示日本强震测站</value></data>
+  <data name="Setting_kyoshin_monitor_style" xml:space="preserve"><value>测站显示风格</value></data>
+  <data name="Setting_location_enabled" xml:space="preserve"><value>启用所在地</value></data>
+  <data name="Setting_location_enabledHint" xml:space="preserve"><value>需要完整坐标。关闭后保留坐标，停止标记和本地提醒。</value></data>
+  <data name="Setting_location_felt_intensity" xml:space="preserve"><value>有感烈度</value></data>
+  <data name="Setting_location_felt_intensityHint" xml:space="preserve"><value>中国大陆及区划外</value></data>
+  <data name="Setting_location_felt_shindo" xml:space="preserve"><value>有感震度</value></data>
+  <data name="Setting_location_felt_shindoHint" xml:space="preserve"><value>日本、台湾地区</value></data>
+  <data name="Setting_location_fit_strong_alert" xml:space="preserve"><value>强有感时调整镜头</value></data>
+  <data name="Setting_location_fit_strong_alertHint" xml:space="preserve"><value>同时显示所在地和震央，避开信息框</value></data>
+  <data name="Setting_location_latitude" xml:space="preserve"><value>所在地纬度</value></data>
+  <data name="Setting_location_latitudeHint" xml:space="preserve"><value>北纬为正，南纬为负</value></data>
+  <data name="Setting_location_longitude" xml:space="preserve"><value>所在地经度</value></data>
+  <data name="Setting_location_longitudeHint" xml:space="preserve"><value>东经为正，西经为负</value></data>
+  <data name="Setting_location_strong_intensity" xml:space="preserve"><value>强有感烈度</value></data>
+  <data name="Setting_location_strong_intensityHint" xml:space="preserve"><value>实际阈值不低于有感烈度</value></data>
+  <data name="Setting_location_strong_shindo" xml:space="preserve"><value>强有感震度</value></data>
+  <data name="Setting_location_strong_shindoHint" xml:space="preserve"><value>实际阈值不低于有感震度</value></data>
+  <data name="Setting_map_center_latitude" xml:space="preserve"><value>默认中心纬度</value></data>
+  <data name="Setting_map_center_latitudeHint" xml:space="preserve"><value>度</value></data>
+  <data name="Setting_map_center_longitude" xml:space="preserve"><value>默认中心经度</value></data>
+  <data name="Setting_map_center_longitudeHint" xml:space="preserve"><value>度</value></data>
+  <data name="Setting_map_china_county_offset_latitude" xml:space="preserve"><value>县界纬度偏移</value></data>
+  <data name="Setting_map_china_county_offset_latitudeHint" xml:space="preserve"><value>度，−5 至 5</value></data>
+  <data name="Setting_map_china_county_offset_longitude" xml:space="preserve"><value>县界经度偏移</value></data>
+  <data name="Setting_map_china_county_offset_longitudeHint" xml:space="preserve"><value>度，−5 至 5</value></data>
+  <data name="Setting_map_earthquake_zoom" xml:space="preserve"><value>地震聚焦缩放</value></data>
+  <data name="Setting_map_earthquake_zoomHint" xml:space="preserve"><value>0.1 – 60</value></data>
+  <data name="Setting_map_zoom" xml:space="preserve"><value>默认缩放</value></data>
+  <data name="Setting_map_zoomHint" xml:space="preserve"><value>0.1 – 10</value></data>
+  <data name="Setting_simulation_depth_km" xml:space="preserve"><value>震源深度</value></data>
+  <data name="Setting_simulation_depth_kmHint" xml:space="preserve"><value>千米</value></data>
+  <data name="Setting_simulation_elapsed_seconds" xml:space="preserve"><value>发震后已过时间</value></data>
+  <data name="Setting_simulation_elapsed_secondsHint" xml:space="preserve"><value>秒</value></data>
+  <data name="Setting_simulation_enabled" xml:space="preserve"><value>启用模拟</value></data>
+  <data name="Setting_simulation_enabledHint" xml:space="preserve"><value>F9 模拟地震，F11 模拟海啸</value></data>
+  <data name="Setting_simulation_is_final" xml:space="preserve"><value>默认为最终报</value></data>
+  <data name="Setting_simulation_is_warning" xml:space="preserve"><value>默认为警报</value></data>
+  <data name="Setting_simulation_latitude" xml:space="preserve"><value>震央纬度</value></data>
+  <data name="Setting_simulation_latitudeHint" xml:space="preserve"><value>度</value></data>
+  <data name="Setting_simulation_longitude" xml:space="preserve"><value>震央经度</value></data>
+  <data name="Setting_simulation_longitudeHint" xml:space="preserve"><value>度</value></data>
+  <data name="Setting_simulation_magnitude" xml:space="preserve"><value>震级</value></data>
+  <data name="Setting_simulation_magnitudeHint" xml:space="preserve"><value>M 0 – 10</value></data>
+  <data name="Setting_simulation_serial" xml:space="preserve"><value>预警报数</value></data>
+  <data name="Setting_simulation_serialHint" xml:space="preserve"><value>从 1 开始</value></data>
+  <data name="Setting_simulation_title" xml:space="preserve"><value>默认震源地名称</value></data>
+  <data name="Setting_sounds_arrived" xml:space="preserve"><value>横波抵达</value></data>
+  <data name="Setting_sounds_arrived_strong" xml:space="preserve"><value>强有感横波抵达</value></data>
+  <data name="Setting_sounds_countdown" xml:space="preserve"><value>横波到达倒计时</value></data>
+  <data name="Setting_sounds_eew_alert" xml:space="preserve"><value>地震警报</value></data>
+  <data name="Setting_sounds_eew_cancelled" xml:space="preserve"><value>预警取消</value></data>
+  <data name="Setting_sounds_eew_final" xml:space="preserve"><value>预警最终报</value></data>
+  <data name="Setting_sounds_eew_new" xml:space="preserve"><value>新预警</value></data>
+  <data name="Setting_sounds_eew_update" xml:space="preserve"><value>预警更新</value></data>
+  <data name="Setting_sounds_eqinfo" xml:space="preserve"><value>地震信息</value></data>
+  <data name="Setting_sounds_shake_alert" xml:space="preserve"><value>本地有感</value></data>
+  <data name="Setting_sounds_strong_shake_alert" xml:space="preserve"><value>本地强有感</value></data>
+  <data name="Setting_sounds_tsunami_alert" xml:space="preserve"><value>海啸警报及升级</value></data>
+  <data name="Setting_sounds_tsunami_clear" xml:space="preserve"><value>海啸解除</value></data>
+  <data name="Setting_sounds_tsunami_update" xml:space="preserve"><value>海啸注意报及更新</value></data>
+  <data name="Setting_tsunami_flash_fade_in_ms" xml:space="preserve"><value>渐亮时长</value></data>
+  <data name="Setting_tsunami_flash_fade_in_msHint" xml:space="preserve"><value>毫秒，四项全为 0 时常亮</value></data>
+  <data name="Setting_tsunami_flash_fade_out_ms" xml:space="preserve"><value>渐灭时长</value></data>
+  <data name="Setting_tsunami_flash_fade_out_msHint" xml:space="preserve"><value>毫秒</value></data>
+  <data name="Setting_tsunami_flash_off_ms" xml:space="preserve"><value>熄灭时长</value></data>
+  <data name="Setting_tsunami_flash_off_msHint" xml:space="preserve"><value>毫秒</value></data>
+  <data name="Setting_tsunami_flash_on_ms" xml:space="preserve"><value>亮起时长</value></data>
+  <data name="Setting_tsunami_flash_on_msHint" xml:space="preserve"><value>毫秒</value></data>
+  <data name="Setting_wave_zoom_out_distance_km" xml:space="preserve"><value>波圈缩放参考距离</value></data>
+  <data name="Setting_wave_zoom_out_distance_kmHint" xml:space="preserve"><value>千米</value></data>
+  <data name="Setting_wolfx_enabled" xml:space="preserve"><value>连接 Wolfx</value></data>
+  <data name="Setting_wolfx_enabledHint" xml:space="preserve"><value>关闭后无法接收该来源的预警和地震信息</value></data>
+  <data name="Setting_wolfx_jma_tsunami_enabled" xml:space="preserve"><value>接收 JMA 海啸信息</value></data>
+  <data name="Setting_wolfx_jma_tsunami_enabledHint" xml:space="preserve"><value>通过 Wolfx 推送</value></data>
+  <data name="Setting_wolfx_max_alert_age_seconds" xml:space="preserve"><value>推送最大有效时长</value></data>
+  <data name="Setting_wolfx_max_alert_age_secondsHint" xml:space="preserve"><value>秒。过短可能过滤有效预警，过长可能接收旧报。</value></data>
+  <data name="Setting_wolfx_replay" xml:space="preserve"><value>回放模式</value></data>
+  <data name="Setting_wolfx_replayHint" xml:space="preserve"><value>回放时使用推送时间，强制关闭时间校验、测站和 JMA 直连。</value></data>
+  <data name="Setting_wolfx_reply_to_heartbeat" xml:space="preserve"><value>回复心跳包</value></data>
+  <data name="Setting_wolfx_reply_to_heartbeatHint" xml:space="preserve"><value>根据服务器要求设置</value></data>
+  <data name="Setting_wolfx_show_tsunami_forecast" xml:space="preserve"><value>显示海啸预报</value></data>
+  <data name="Setting_wolfx_show_tsunami_forecastHint" xml:space="preserve"><value>同时显示预报级别的沿岸与详情</value></data>
+  <data name="Setting_wolfx_validate_alert_time" xml:space="preserve"><value>校验预警推送时间</value></data>
+  <data name="Setting_wolfx_validate_alert_timeHint" xml:space="preserve"><value>关闭后可能显示过期预警。回放时始终关闭。</value></data>
+  <data name="Setting_wolfx_websocket_url" xml:space="preserve"><value>WebSocket 地址</value></data>
+  <data name="Setting_wolfx_websocket_urlHint" xml:space="preserve"><value>仅使用可信服务器。地址错误会中断预警接收。</value></data>
+  <data name="SettingsSearch" xml:space="preserve"><value>搜索设置或配置键</value></data>
+  <data name="SettingsShortcut" xml:space="preserve"><value>F1</value></data>
+  <data name="SettingsTitle" xml:space="preserve"><value>QuakeO 设置</value></data>
+  <data name="Shindo5Strong" xml:space="preserve"><value>5强</value></data>
+  <data name="Shindo5Weak" xml:space="preserve"><value>5弱</value></data>
+  <data name="Shindo6Strong" xml:space="preserve"><value>6强</value></data>
+  <data name="Shindo6Weak" xml:space="preserve"><value>6弱</value></data>
+  <data name="SimulationAlert" xml:space="preserve"><value>模拟预警</value></data>
+  <data name="SimulationBadge" xml:space="preserve"><value>模拟</value></data>
+  <data name="SimulationDefaultTitle" xml:space="preserve"><value>F9 模拟地震预警</value></data>
+  <data name="SimulationDisabled" xml:space="preserve"><value>模拟预警已在配置中禁用</value></data>
+  <data name="SimulationFinal" xml:space="preserve"><value>模拟最终报</value></data>
+  <data name="SimulationForecast" xml:space="preserve"><value>模拟预报</value></data>
+  <data name="SimulationInstructions" xml:space="preserve"><value>输入参数并生成模拟预警</value></data>
+  <data name="SimulationPrefix" xml:space="preserve"><value>模拟 · </value></data>
+  <data name="SimulationStarted" xml:space="preserve"><value>已触发 F9 模拟预警</value></data>
+  <data name="SimulationTag" xml:space="preserve"><value>【模拟】</value></data>
+  <data name="SimulationTitle" xml:space="preserve"><value>模拟地震预警</value></data>
+  <data name="SimulationUnavailable" xml:space="preserve"><value>模拟功能已禁用</value></data>
+  <data name="SimulationsCleared" xml:space="preserve"><value>已清除 {0} 条模拟预警</value></data>
+  <data name="SocketOffline" xml:space="preserve"><value>WebSocket 未连接</value></data>
+  <data name="SocketRetry" xml:space="preserve"><value>暂时无法接收 Wolfx 推送，正在自动重连。</value></data>
+  <data name="SrevStyle" xml:space="preserve"><value>SREV</value></data>
+  <data name="StaleAlert" xml:space="preserve"><value>忽略过期 {0} 预警缓存（{1:F0} 秒）</value></data>
+  <data name="StartupSyncError" xml:space="preserve"><value>无法同步开机自启设置 · {0}</value></data>
+  <data name="StartupUnsupported" xml:space="preserve"><value>开机自启仅支持 Windows 和 Linux</value></data>
+  <data name="StationCode" xml:space="preserve"><value>未知的测站编码</value></data>
+  <data name="StationCoordinates" xml:space="preserve"><value>测站坐标无效</value></data>
+  <data name="StationMismatch" xml:space="preserve"><value>测站表与震度数据不匹配</value></data>
+  <data name="StationTime" xml:space="preserve"><value>震度数据时间或格式不符</value></data>
+  <data name="TaiwanForecast" xml:space="preserve"><value>台湾预计震度</value></data>
+  <data name="TaiwanRegions" xml:space="preserve"><value>台湾震度区划</value></data>
+  <data name="TileEncoding" xml:space="preserve"><value>Unable to encode map tile {0} as PNG.</value></data>
+  <data name="TileError" xml:space="preserve"><value>地图瓦片生成失败：{0}</value></data>
+  <data name="TopologyArc" xml:space="preserve"><value>TopoJSON arc index is out of range: {0}</value></data>
+  <data name="TopologyCollection" xml:space="preserve"><value>TopoJSON has no GeometryCollection object: {0}</value></data>
+  <data name="TopologyInvalid" xml:space="preserve"><value>TopoJSON must contain a Topology, transform, arcs, and objects: {0}</value></data>
+  <data name="TopologyPolygons" xml:space="preserve"><value>TopoJSON contains no usable county polygons: {0}</value></data>
+  <data name="TopologyTransform" xml:space="preserve"><value>TopoJSON transform.{0} must contain two finite numbers.</value></data>
+  <data name="TrayOpen" xml:space="preserve"><value>打开界面</value></data>
+  <data name="TrayQuit" xml:space="preserve"><value>退出</value></data>
+  <data name="TsunamiCancelled" xml:space="preserve"><value>报文已取消 · 状态待核实</value></data>
+  <data name="TsunamiCleared" xml:space="preserve"><value>官方已解除</value></data>
+  <data name="TsunamiExpired" xml:space="preserve"><value>官方期限已过 · 未确认解除</value></data>
+  <data name="TsunamiMapError" xml:space="preserve"><value>；海啸区划加载失败：{0}</value></data>
+  <data name="TsunamiPrefix" xml:space="preserve"><value>JMA 海啸 · {0}</value></data>
+  <data name="TsunamiSimulationTime" xml:space="preserve"><value>仅本机模拟   ·   F12 解除    |    打开时的日本时间 {0:yyyy-MM-dd HH:mm}</value></data>
+  <data name="TsunamiSimulationTitle" xml:space="preserve"><value>F11 模拟海啸预警</value></data>
+  <data name="TsunamiStale" xml:space="preserve"><value>数据失效 · 状态待核实</value></data>
+  <data name="TsunamiUnknown" xml:space="preserve"><value>状态不明 · 请核对官方信息</value></data>
+  <data name="TsunamiWarning" xml:space="preserve"><value>海啸警报</value></data>
+  <data name="UnknownSource" xml:space="preserve"><value>Unknown</value></data>
+  <data name="UnknownValue" xml:space="preserve"><value>不明</value></data>
+  <data name="UpdateSimulation" xml:space="preserve"><value>更新模拟预警</value></data>
+  <data name="WaitingForEvent" xml:space="preserve"><value>等待地震信息</value></data>
+  <data name="WaitingReplay" xml:space="preserve"><value>回放 · 等待带发布时间的推送</value></data>
+  <data name="Warning" xml:space="preserve"><value>地震预警（警报）</value></data>
+  <data name="WaveHeight" xml:space="preserve"><value>最大波高（米）</value></data>
+  <data name="WaveUnderground" xml:space="preserve"><value>未到地表 {0:P0}</value></data>
+  <data name="WolfxConnected" xml:space="preserve"><value>已连接 {0}</value></data>
+  <data name="WolfxInvalidEndpoint" xml:space="preserve"><value>Wolfx 地址必须是有效的 ws:// 或 wss:// URI。</value></data>
+  <data name="WolfxJsonError" xml:space="preserve"><value>Wolfx JSON 解析失败：{0}</value></data>
+  <data name="WolfxMessageError" xml:space="preserve"><value>Wolfx 报文错误：{0}</value></data>
+  <data name="WolfxMessageSize" xml:space="preserve"><value>单条报文超过 {0} 字节上限。</value></data>
+  <data name="WolfxMissingTime" xml:space="preserve"><value>忽略缺少有效时间的 Wolfx 预警报文</value></data>
+  <data name="WolfxReceiveError" xml:space="preserve"><value>Wolfx 接收错误：{0}</value></data>
+  <data name="WolfxReconnecting" xml:space="preserve"><value>Wolfx 连接已关闭，准备重连</value></data>
+  <data name="WolfxSocketError" xml:space="preserve"><value>Wolfx WebSocket 错误：{0}</value></data>
+</root>

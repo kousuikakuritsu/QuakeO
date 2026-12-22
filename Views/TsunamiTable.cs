@@ -53,12 +53,12 @@ internal static partial class TsunamiTable
         {
             var title = group.Key switch
             {
-                TsunamiLevel.MajorWarning => "大津波警報",
-                TsunamiLevel.Warning => "津波警報",
-                TsunamiLevel.Advisory => "津波注意報",
-                _ => "津波予報"
+                TsunamiLevel.MajorWarning => Strings.JapanMajorWarning,
+                TsunamiLevel.Warning => Strings.JapanTsunamiWarning,
+                TsunamiLevel.Advisory => Strings.JapanTsunamiAdvisory,
+                _ => Strings.JapanTsunamiForecast
             };
-            var header = new TsunamiRow(group.Key, title, "第１波予想", "最大予想", true);
+            var header = new TsunamiRow(group.Key, title, Strings.FirstWave, Strings.MaximumWave, true);
             var rows = group.OrderBy(area => area.FirstWave switch
                 {
                     TsunamiArea.Confirmed or TsunamiArea.Possible => 0,
@@ -74,8 +74,8 @@ internal static partial class TsunamiTable
         // Keep observations off forecast pages, including when the last forecast page has room.
         foreach (var group in report.Observations.GroupBy(o => o.Source))
         {
-            var title = group.Key.StartsWith("沿岸推定", StringComparison.Ordinal) ? "沿岸で推定された津波"
-                : group.Key.StartsWith("近海", StringComparison.Ordinal) ? "沖合で観測された津波" : "観測された津波";
+            var title = group.Key.StartsWith("沿岸推定", StringComparison.Ordinal) ? Strings.CoastalEstimate
+                : group.Key.StartsWith("近海", StringComparison.Ordinal) ? Strings.OffshoreObservation : Strings.ObservedTsunami;
             var header = new TsunamiRow(null, title, "", "", true);
             AddGroup(header, group.Select(ObservationRow).OrderByDescending(item => item.Height).Select(item => item.Row));
         }
@@ -106,7 +106,7 @@ internal static partial class TsunamiTable
         if (observation.FirstWaveAt?.ToJapanTime() is { } at)
         {
             first = FormattableString.Invariant($"{at.Hour % 12}:{at.Minute:00}");
-            dayPeriod = FormattableString.Invariant($"{at.Day}日\n{(at.Hour < 12 ? "午前" : "午後")}");
+            dayPeriod = string.Format(System.Globalization.CultureInfo.InvariantCulture, Strings.DayPeriod, at.Day, at.Hour < 12 ? Strings.Morning : Strings.Afternoon);
         }
         var maximum = observation.MaxWave.Normalize(NormalizationForm.FormKC);
         var match = HeightPattern().Match(maximum);

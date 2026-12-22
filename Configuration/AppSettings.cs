@@ -31,7 +31,7 @@ public sealed class AppSettings
     public double Zoom { get; private init; } = 3;
     public double EarthquakeZoom { get; private init; } = 30;
     public bool SimulationEnabled { get; private init; } = true;
-    public string SimulationTitle { get; private init; } = "F9 模拟地震预警";
+    public string SimulationTitle { get; private init; } = Strings.SimulationDefaultTitle;
     public bool SimulationIsWarning { get; private init; } = true;
     public bool SimulationIsFinal { get; private init; }
     public int? SimulationSerial { get; private init; } = 1;
@@ -132,7 +132,7 @@ public sealed class AppSettings
     }
 
     internal static TomlTable ReadTable(string text) => TomlSerializer.Deserialize<TomlTable>(text)
-        ?? throw new InvalidDataException("配置文件不是有效的 TOML");
+        ?? throw new InvalidDataException(Strings.ConfigInvalid);
 
     internal static AppSettings FromTable(string baseDirectory, TomlTable root, string configPath)
     {
@@ -227,7 +227,7 @@ public sealed class AppSettings
             Zoom = Math.Clamp(GetDouble(map, "zoom", 3), 0.1, 10),
             EarthquakeZoom = Math.Clamp(GetDouble(map, "earthquake_zoom", 30), 0.1, 60),
             SimulationEnabled = GetBool(simulation, "enabled", true),
-            SimulationTitle = GetString(simulation, "title", "F9 模拟地震预警"),
+            SimulationTitle = GetString(simulation, "title", Strings.SimulationDefaultTitle),
             SimulationIsWarning = GetBool(simulation, "is_warning", true),
             SimulationIsFinal = GetBool(simulation, "is_final", false),
             SimulationSerial = GetInteger(simulation, "serial", 1),
@@ -332,7 +332,7 @@ public sealed class AppSettings
             SimulationLatitude,
             SimulationLongitude,
             now.AddSeconds(-SimulationElapsedSeconds),
-            SimulationIsFinal ? "模拟最终报" : SimulationIsWarning ? "模拟预警" : "模拟预报",
+            SimulationIsFinal ? Strings.SimulationFinal : SimulationIsWarning ? Strings.SimulationAlert : Strings.SimulationForecast,
             IsWarning: SimulationIsWarning,
             IsFinal: SimulationIsFinal,
             Serial: SimulationSerial,

@@ -23,6 +23,14 @@ public partial class TsunamiTableLine : UserControl
 
     internal void SetArrival(string text)
     {
+        // Keep the source values stable for sorting and arrival-time updates.
+        text = text switch
+        {
+            TsunamiArea.Imminent => Strings.FirstImminent,
+            TsunamiArea.Possible => Strings.FirstPossible,
+            TsunamiArea.Confirmed => Strings.FirstConfirmed,
+            _ => text
+        };
         if (Arrival.Text != text)
             Arrival.Text = text;
     }
@@ -39,7 +47,7 @@ public partial class TsunamiTableLine : UserControl
             FirstTime.Text = row.First;
             var unit = row.Maximum.IndexOf("cm", StringComparison.Ordinal);
             WaveValue.Text = unit > 0 ? row.Maximum[..unit] : row.Maximum;
-            WaveUnit.Text = unit > 0 ? row.Maximum[unit..] : "";
+            WaveUnit.Text = unit > 0 ? Strings.Centimeters + row.Maximum[(unit + 2)..] : "";
             return;
         }
         if (!row.Level.HasValue)

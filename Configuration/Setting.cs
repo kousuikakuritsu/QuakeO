@@ -55,12 +55,12 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
         {
             if (IsColor)
                 return TryColor(text, out var color) ? Hex(color) :
-                    throw new FormatException("请输入六位或八位十六进制颜色，如 #FFCC00 或 #80FFCC00");
+                    throw new FormatException(Strings.InvalidColor);
             if (Key == "websocket_url" && (!Uri.TryCreate(text, UriKind.Absolute, out var url) ||
                 url.Scheme is not ("ws" or "wss") || url.Host.Length == 0 || url.Fragment.Length > 0))
-                throw new FormatException("请输入完整的 ws:// 或 wss:// 地址");
+                throw new FormatException(Strings.InvalidWebSocket);
             if (text.Length == 0)
-                throw new FormatException("此项不能为空");
+                throw new FormatException(Strings.RequiredField);
             return Key == "title" ? input : text;
         }
         var integer = Default is long or int;
@@ -68,8 +68,8 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ||
             !double.IsFinite(number) || number < Min || number > limit || (integer && number != Math.Truncate(number)))
         {
-            var range = limit >= int.MaxValue ? $"≥ {Min}" : $"{Min} 至 {limit}";
-            throw new FormatException($"请输入{range}的{(integer ? "整数" : "数值")}");
+            var range = limit >= int.MaxValue ? $"≥ {Min}" : string.Format(Strings.NumberRange, Min, limit);
+            throw new FormatException(string.Format(Strings.EnterNumber, range, integer ? Strings.Integer : Strings.Number));
         }
         if (integer)
             return (long)number;
@@ -91,123 +91,123 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
 
     internal static readonly (string Title, Setting[] Items)[] Groups =
     [
-        ("界面与显示", [
-            new("app.fullscreen", "全屏显示"),
-            new("app.auto_start", "开机自启", "当前用户登录 Windows 或 Linux 桌面时自动启动 QuakeO"),
-            new("app.minimize_on_auto_start", "开机自启后最小化窗口", "仅在开机自启时生效，手动打开或重启时正常显示"),
-            new("display.show_fps", "显示帧率", "在右上角显示 FPS"),
-            new("display.history_latest_scale", "最新地震信息显示倍数", "右侧信息栏中最新一条的大小，0.5 至 3，设为 1 时与其他条目等大", 0.5, 3),
-            new("display.show_jma_source", "显示 JMA 来源标签"),
-            new("display.show_cenc_source", "显示 CENC 来源标签"),
-            new("display.history_slide_in_ms", "信息栏滑入时长", "毫秒，0 表示立即显示"),
-            new("display.history_slide_out_ms", "信息栏滑出时长", "毫秒，0 表示立即隐藏")
+        (Strings.Group_Display, [
+            new("app.fullscreen", Strings.Setting_app_fullscreen),
+            new("app.auto_start", Strings.Setting_app_auto_start, Strings.Setting_app_auto_startHint),
+            new("app.minimize_on_auto_start", Strings.Setting_app_minimize_on_auto_start, Strings.Setting_app_minimize_on_auto_startHint),
+            new("display.show_fps", Strings.Setting_display_show_fps, Strings.Setting_display_show_fpsHint),
+            new("display.history_latest_scale", Strings.Setting_display_history_latest_scale, Strings.Setting_display_history_latest_scaleHint, 0.5, 3),
+            new("display.show_jma_source", Strings.Setting_display_show_jma_source),
+            new("display.show_cenc_source", Strings.Setting_display_show_cenc_source),
+            new("display.history_slide_in_ms", Strings.Setting_display_history_slide_in_ms, Strings.Setting_display_history_slide_in_msHint),
+            new("display.history_slide_out_ms", Strings.Setting_display_history_slide_out_ms, Strings.Setting_display_history_slide_out_msHint)
         ]),
-        ("预警与聚焦", [
-            new("alerts.popup_on_earthquake_warning", "地震警报时弹出窗口"),
-            new("alerts.popup_on_tsunami_warning", "海啸警报或升级时弹出窗口"),
-            new("alerts.popup_on_local_felt", "本地有感时弹出窗口"),
-            new("alerts.popup_on_local_strong", "本地强有感时弹出窗口"),
-            new("alerts.focus_seconds", "每条预警聚焦时长", "秒", 1, 300),
-            new("alerts.focus_transition_seconds", "镜头切换时长", "秒，0 表示立即切换", 0, 10),
-            new("alerts.information_display_seconds", "地震信息显示时长", "无活跃预警时，秒", 1, 300),
-            new("alerts.information_display_seconds_with_active_alerts", "预警期间信息显示时长", "秒", 1, 300)
+        (Strings.Group_Alerts, [
+            new("alerts.popup_on_earthquake_warning", Strings.Setting_alerts_popup_on_earthquake_warning),
+            new("alerts.popup_on_tsunami_warning", Strings.Setting_alerts_popup_on_tsunami_warning),
+            new("alerts.popup_on_local_felt", Strings.Setting_alerts_popup_on_local_felt),
+            new("alerts.popup_on_local_strong", Strings.Setting_alerts_popup_on_local_strong),
+            new("alerts.focus_seconds", Strings.Setting_alerts_focus_seconds, Strings.Setting_alerts_focus_secondsHint, 1, 300),
+            new("alerts.focus_transition_seconds", Strings.Setting_alerts_focus_transition_seconds, Strings.Setting_alerts_focus_transition_secondsHint, 0, 10),
+            new("alerts.information_display_seconds", Strings.Setting_alerts_information_display_seconds, Strings.Setting_alerts_information_display_secondsHint, 1, 300),
+            new("alerts.information_display_seconds_with_active_alerts", Strings.Setting_alerts_information_display_seconds_with_active_alerts, Strings.Setting_alerts_information_display_seconds_with_active_alertsHint, 1, 300)
         ]),
-        ("所在地", [
-            new("location.enabled", "启用所在地", "需要完整坐标。关闭后保留坐标，停止标记和本地提醒。"),
-            new("location.latitude", "所在地纬度", "北纬为正，南纬为负", -90, 90),
-            new("location.longitude", "所在地经度", "东经为正，西经为负", -180, 180),
-            new("location.felt_intensity", "有感烈度", "中国大陆及区划外", 0, 12),
-            new("location.strong_intensity", "强有感烈度", "实际阈值不低于有感烈度", 0, 12),
-            new("location.felt_shindo", "有感震度", "日本、台湾地区"),
-            new("location.strong_shindo", "强有感震度", "实际阈值不低于有感震度"),
-            new("location.fit_strong_alert", "强有感时调整镜头", "同时显示所在地和震央，避开信息框")
+        (Strings.Group_Location, [
+            new("location.enabled", Strings.Setting_location_enabled, Strings.Setting_location_enabledHint),
+            new("location.latitude", Strings.Setting_location_latitude, Strings.Setting_location_latitudeHint, -90, 90),
+            new("location.longitude", Strings.Setting_location_longitude, Strings.Setting_location_longitudeHint, -180, 180),
+            new("location.felt_intensity", Strings.Setting_location_felt_intensity, Strings.Setting_location_felt_intensityHint, 0, 12),
+            new("location.strong_intensity", Strings.Setting_location_strong_intensity, Strings.Setting_location_strong_intensityHint, 0, 12),
+            new("location.felt_shindo", Strings.Setting_location_felt_shindo, Strings.Setting_location_felt_shindoHint),
+            new("location.strong_shindo", Strings.Setting_location_strong_shindo, Strings.Setting_location_strong_shindoHint),
+            new("location.fit_strong_alert", Strings.Setting_location_fit_strong_alert, Strings.Setting_location_fit_strong_alertHint)
         ]),
-        ("地图与地震波", [
-            new("map.center_latitude", "默认中心纬度", "度", -90, 90),
-            new("map.center_longitude", "默认中心经度", "度", -180, 180),
-            new("map.zoom", "默认缩放", "0.1 – 10", 0.1, 10),
-            new("map.earthquake_zoom", "地震聚焦缩放", "0.1 – 60", 0.1, 60),
-            new("wave.zoom_out_distance_km", "波圈缩放参考距离", "千米", 1),
-            new("colors.p_wave", "纵波颜色"),
-            new("colors.s_wave", "横波颜色 · 预报"),
-            new("colors.s_wave_warning", "横波颜色 · 警报"),
-            new("colors.ocean", "海洋颜色", Restart: true),
-            new("colors.land", "陆地颜色", Restart: true),
-            new("colors.boundary", "地图边界颜色", Restart: true)
+        (Strings.Group_Map, [
+            new("map.center_latitude", Strings.Setting_map_center_latitude, Strings.Setting_map_center_latitudeHint, -90, 90),
+            new("map.center_longitude", Strings.Setting_map_center_longitude, Strings.Setting_map_center_longitudeHint, -180, 180),
+            new("map.zoom", Strings.Setting_map_zoom, Strings.Setting_map_zoomHint, 0.1, 10),
+            new("map.earthquake_zoom", Strings.Setting_map_earthquake_zoom, Strings.Setting_map_earthquake_zoomHint, 0.1, 60),
+            new("wave.zoom_out_distance_km", Strings.Setting_wave_zoom_out_distance_km, Strings.Setting_wave_zoom_out_distance_kmHint, 1),
+            new("colors.p_wave", Strings.Setting_colors_p_wave),
+            new("colors.s_wave", Strings.Setting_colors_s_wave),
+            new("colors.s_wave_warning", Strings.Setting_colors_s_wave_warning),
+            new("colors.ocean", Strings.Setting_colors_ocean, Restart: true),
+            new("colors.land", Strings.Setting_colors_land, Restart: true),
+            new("colors.boundary", Strings.Setting_colors_boundary, Restart: true)
         ]),
-        ("烈度与震度", [
-            new("colors.intensity_overlay_opacity", "图层不透明度", "0 为透明，1 为不透明", 0, 1),
-            new("colors.china_intensity_1", "烈度 1"),
-            new("colors.shindo_1", "烈度 2 · 震度 1"),
-            new("colors.china_intensity_3", "烈度 3"),
-            new("colors.shindo_2", "烈度 4 · 震度 2"),
-            new("colors.shindo_3", "烈度 5 · 震度 3"),
-            new("colors.shindo_4", "烈度 6 · 震度 4"),
-            new("colors.shindo_5_weak", "烈度 7 · 震度 5 弱"),
-            new("colors.shindo_5_strong", "烈度 8 · 震度 5 强"),
-            new("colors.shindo_6_weak", "烈度 9 · 震度 6 弱"),
-            new("colors.shindo_6_strong", "震度 6 强"),
-            new("colors.shindo_7", "烈度 ≥ 10 · 震度 7")
+        (Strings.Group_Intensity, [
+            new("colors.intensity_overlay_opacity", Strings.Setting_colors_intensity_overlay_opacity, Strings.Setting_colors_intensity_overlay_opacityHint, 0, 1),
+            new("colors.china_intensity_1", Strings.Setting_colors_china_intensity_1),
+            new("colors.shindo_1", Strings.Setting_colors_shindo_1),
+            new("colors.china_intensity_3", Strings.Setting_colors_china_intensity_3),
+            new("colors.shindo_2", Strings.Setting_colors_shindo_2),
+            new("colors.shindo_3", Strings.Setting_colors_shindo_3),
+            new("colors.shindo_4", Strings.Setting_colors_shindo_4),
+            new("colors.shindo_5_weak", Strings.Setting_colors_shindo_5_weak),
+            new("colors.shindo_5_strong", Strings.Setting_colors_shindo_5_strong),
+            new("colors.shindo_6_weak", Strings.Setting_colors_shindo_6_weak),
+            new("colors.shindo_6_strong", Strings.Setting_colors_shindo_6_strong),
+            new("colors.shindo_7", Strings.Setting_colors_shindo_7)
         ]),
-        ("海啸", [
-            new("wolfx.jma_tsunami_enabled", "接收 JMA 海啸信息", "通过 Wolfx 推送", Restart: true),
-            new("wolfx.show_tsunami_forecast", "显示海啸预报", "同时显示预报级别的沿岸与详情"),
-            new("display.tsunami_max_rows", "每页最多行数", "包括分组标题，至少 2 行", 2),
-            new("display.tsunami_page_seconds", "换页间隔", "秒", 1, 300),
-            new("tsunami_flash.fade_in_ms", "渐亮时长", "毫秒，四项全为 0 时常亮"),
-            new("tsunami_flash.on_ms", "亮起时长", "毫秒"),
-            new("tsunami_flash.fade_out_ms", "渐灭时长", "毫秒"),
-            new("tsunami_flash.off_ms", "熄灭时长", "毫秒")
+        (Strings.Group_Tsunami, [
+            new("wolfx.jma_tsunami_enabled", Strings.Setting_wolfx_jma_tsunami_enabled, Strings.Setting_wolfx_jma_tsunami_enabledHint, Restart: true),
+            new("wolfx.show_tsunami_forecast", Strings.Setting_wolfx_show_tsunami_forecast, Strings.Setting_wolfx_show_tsunami_forecastHint),
+            new("display.tsunami_max_rows", Strings.Setting_display_tsunami_max_rows, Strings.Setting_display_tsunami_max_rowsHint, 2),
+            new("display.tsunami_page_seconds", Strings.Setting_display_tsunami_page_seconds, Strings.Setting_display_tsunami_page_secondsHint, 1, 300),
+            new("tsunami_flash.fade_in_ms", Strings.Setting_tsunami_flash_fade_in_ms, Strings.Setting_tsunami_flash_fade_in_msHint),
+            new("tsunami_flash.on_ms", Strings.Setting_tsunami_flash_on_ms, Strings.Setting_tsunami_flash_on_msHint),
+            new("tsunami_flash.fade_out_ms", Strings.Setting_tsunami_flash_fade_out_ms, Strings.Setting_tsunami_flash_fade_out_msHint),
+            new("tsunami_flash.off_ms", Strings.Setting_tsunami_flash_off_ms, Strings.Setting_tsunami_flash_off_msHint)
         ]),
-        ("数据来源", [
-            new("wolfx.enabled", "连接 Wolfx", "关闭后无法接收该来源的预警和地震信息", Restart: true),
-            new("jma_flash.enabled", "直连 JMA 震度速報", Restart: true),
-            new("kyoshin_monitor.enabled", "显示日本强震测站", Restart: true),
-            new("kyoshin_monitor.style", "测站显示风格")
+        (Strings.Group_Sources, [
+            new("wolfx.enabled", Strings.Setting_wolfx_enabled, Strings.Setting_wolfx_enabledHint, Restart: true),
+            new("jma_flash.enabled", Strings.Setting_jma_flash_enabled, Restart: true),
+            new("kyoshin_monitor.enabled", Strings.Setting_kyoshin_monitor_enabled, Restart: true),
+            new("kyoshin_monitor.style", Strings.Setting_kyoshin_monitor_style)
         ]),
-        ("模拟", [
-            new("simulation.enabled", "启用模拟", "F9 模拟地震，F11 模拟海啸"),
-            new("simulation.title", "默认震源地名称"),
-            new("simulation.is_warning", "默认为警报"),
-            new("simulation.is_final", "默认为最终报"),
-            new("simulation.serial", "预警报数", "从 1 开始", 1),
-            new("simulation.magnitude", "震级", "M 0 – 10", 0, 10),
-            new("simulation.depth_km", "震源深度", "千米", 0, 700),
-            new("simulation.latitude", "震央纬度", "度", -90, 90),
-            new("simulation.longitude", "震央经度", "度", -180, 180),
-            new("simulation.elapsed_seconds", "发震后已过时间", "秒", 0, 31_536_000)
+        (Strings.Group_Simulation, [
+            new("simulation.enabled", Strings.Setting_simulation_enabled, Strings.Setting_simulation_enabledHint),
+            new("simulation.title", Strings.Setting_simulation_title),
+            new("simulation.is_warning", Strings.Setting_simulation_is_warning),
+            new("simulation.is_final", Strings.Setting_simulation_is_final),
+            new("simulation.serial", Strings.Setting_simulation_serial, Strings.Setting_simulation_serialHint, 1),
+            new("simulation.magnitude", Strings.Setting_simulation_magnitude, Strings.Setting_simulation_magnitudeHint, 0, 10),
+            new("simulation.depth_km", Strings.Setting_simulation_depth_km, Strings.Setting_simulation_depth_kmHint, 0, 700),
+            new("simulation.latitude", Strings.Setting_simulation_latitude, Strings.Setting_simulation_latitudeHint, -90, 90),
+            new("simulation.longitude", Strings.Setting_simulation_longitude, Strings.Setting_simulation_longitudeHint, -180, 180),
+            new("simulation.elapsed_seconds", Strings.Setting_simulation_elapsed_seconds, Strings.Setting_simulation_elapsed_secondsHint, 0, 31_536_000)
         ]),
-        ("声音", [
-            new("sounds.eew_new", "新预警", "eew_new.wav"),
-            new("sounds.eew_alert", "地震警报", "eew_alert.wav"),
-            new("sounds.eew_update", "预警更新", "eew_update.wav"),
-            new("sounds.eew_final", "预警最终报", "eew_final.wav"),
-            new("sounds.eew_cancelled", "预警取消", "eew_cancelled.wav"),
-            new("sounds.eqinfo", "地震信息", "eqinfo.wav"),
-            new("sounds.shake_alert", "本地有感", "shake_alert.wav"),
-            new("sounds.strong_shake_alert", "本地强有感", "strong_shake_alert.wav"),
-            new("sounds.countdown", "横波到达倒计时", "countdown.wav"),
-            new("sounds.arrived", "横波抵达", "arrived.wav"),
-            new("sounds.arrived_strong", "强有感横波抵达", "arrived_strong.wav"),
-            new("sounds.tsunami_update", "海啸注意报及更新", "tsunami_update.wav"),
-            new("sounds.tsunami_alert", "海啸警报及升级", "tsunami_alert.wav"),
-            new("sounds.tsunami_clear", "海啸解除", "tsunami_clear.wav")
+        (Strings.Group_Sounds, [
+            new("sounds.eew_new", Strings.Setting_sounds_eew_new, "eew_new.wav"),
+            new("sounds.eew_alert", Strings.Setting_sounds_eew_alert, "eew_alert.wav"),
+            new("sounds.eew_update", Strings.Setting_sounds_eew_update, "eew_update.wav"),
+            new("sounds.eew_final", Strings.Setting_sounds_eew_final, "eew_final.wav"),
+            new("sounds.eew_cancelled", Strings.Setting_sounds_eew_cancelled, "eew_cancelled.wav"),
+            new("sounds.eqinfo", Strings.Setting_sounds_eqinfo, "eqinfo.wav"),
+            new("sounds.shake_alert", Strings.Setting_sounds_shake_alert, "shake_alert.wav"),
+            new("sounds.strong_shake_alert", Strings.Setting_sounds_strong_shake_alert, "strong_shake_alert.wav"),
+            new("sounds.countdown", Strings.Setting_sounds_countdown, "countdown.wav"),
+            new("sounds.arrived", Strings.Setting_sounds_arrived, "arrived.wav"),
+            new("sounds.arrived_strong", Strings.Setting_sounds_arrived_strong, "arrived_strong.wav"),
+            new("sounds.tsunami_update", Strings.Setting_sounds_tsunami_update, "tsunami_update.wav"),
+            new("sounds.tsunami_alert", Strings.Setting_sounds_tsunami_alert, "tsunami_alert.wav"),
+            new("sounds.tsunami_clear", Strings.Setting_sounds_tsunami_clear, "tsunami_clear.wav")
         ]),
-        ("高级设置", [
-            new("display.debug", "调试面板", "在左下角显示连接、地图和运行信息"),
-            new("wolfx.websocket_url", "WebSocket 地址", "仅使用可信服务器。地址错误会中断预警接收。", Restart: true),
-            new("wolfx.reply_to_heartbeat", "回复心跳包", "根据服务器要求设置"),
-            new("wolfx.replay", "回放模式", "回放时使用推送时间，强制关闭时间校验、测站和 JMA 直连。", Restart: true),
-            new("wolfx.validate_alert_time", "校验预警推送时间", "关闭后可能显示过期预警。回放时始终关闭。"),
-            new("wolfx.max_alert_age_seconds", "推送最大有效时长", "秒。过短可能过滤有效预警，过长可能接收旧报。", 1, 86400),
-            new("alerts.jma_final_report_timeout_seconds", "JMA 最终报等待时长", "秒。从下一报起使用，过短可能提前结束预警。", 1, 300),
-            new("alerts.event_destruction_countdown_seconds", "预警销毁倒计时", "秒。影响横波覆盖后预警的保留时间。", 0, 3600),
-            new("intensity.site_amplification", "场地放大系数", "影响日本和中国县级估算，0.1 – 10", 0.1, 10),
-            new("intensity.finite_source_distance_factor", "有限震源距离系数", "Mw 8.2 以上使用，0 – 1", 0, 1),
-            new("intensity.china_intensity_bias", "中国烈度修正值", "影响本地提醒和县级估算，−4 至 4", -4, 4),
-            new("intensity.china_minimum_intensity", "最低显示烈度", "中国县级图层，1 – 12。提高后将隐藏较弱区域。", 1, 12),
-            new("map.china_county_offset_latitude", "县界纬度偏移", "度，−5 至 5", -5, 5, true),
-            new("map.china_county_offset_longitude", "县界经度偏移", "度，−5 至 5", -5, 5, true)
+        (Strings.Group_Advanced, [
+            new("display.debug", Strings.Setting_display_debug, Strings.Setting_display_debugHint),
+            new("wolfx.websocket_url", Strings.Setting_wolfx_websocket_url, Strings.Setting_wolfx_websocket_urlHint, Restart: true),
+            new("wolfx.reply_to_heartbeat", Strings.Setting_wolfx_reply_to_heartbeat, Strings.Setting_wolfx_reply_to_heartbeatHint),
+            new("wolfx.replay", Strings.Setting_wolfx_replay, Strings.Setting_wolfx_replayHint, Restart: true),
+            new("wolfx.validate_alert_time", Strings.Setting_wolfx_validate_alert_time, Strings.Setting_wolfx_validate_alert_timeHint),
+            new("wolfx.max_alert_age_seconds", Strings.Setting_wolfx_max_alert_age_seconds, Strings.Setting_wolfx_max_alert_age_secondsHint, 1, 86400),
+            new("alerts.jma_final_report_timeout_seconds", Strings.Setting_alerts_jma_final_report_timeout_seconds, Strings.Setting_alerts_jma_final_report_timeout_secondsHint, 1, 300),
+            new("alerts.event_destruction_countdown_seconds", Strings.Setting_alerts_event_destruction_countdown_seconds, Strings.Setting_alerts_event_destruction_countdown_secondsHint, 0, 3600),
+            new("intensity.site_amplification", Strings.Setting_intensity_site_amplification, Strings.Setting_intensity_site_amplificationHint, 0.1, 10),
+            new("intensity.finite_source_distance_factor", Strings.Setting_intensity_finite_source_distance_factor, Strings.Setting_intensity_finite_source_distance_factorHint, 0, 1),
+            new("intensity.china_intensity_bias", Strings.Setting_intensity_china_intensity_bias, Strings.Setting_intensity_china_intensity_biasHint, -4, 4),
+            new("intensity.china_minimum_intensity", Strings.Setting_intensity_china_minimum_intensity, Strings.Setting_intensity_china_minimum_intensityHint, 1, 12),
+            new("map.china_county_offset_latitude", Strings.Setting_map_china_county_offset_latitude, Strings.Setting_map_china_county_offset_latitudeHint, -5, 5, true),
+            new("map.china_county_offset_longitude", Strings.Setting_map_china_county_offset_longitude, Strings.Setting_map_china_county_offset_longitudeHint, -5, 5, true)
         ])
     ];
 

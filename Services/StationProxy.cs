@@ -39,14 +39,14 @@ internal sealed class StationProxy : IWebProxy
         {
             var proxies = g_proxy_resolver_lookup(g_proxy_resolver_get_default(), destination.AbsoluteUri, 0, 0);
             if (proxies == 0)
-                throw new HttpRequestException("系统代理查询失败");
+                throw new HttpRequestException(Strings.ProxyQuery);
             try
             {
                 var value = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(proxies));
                 if (value == "direct://")
                     return null;
                 if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
-                    throw new HttpRequestException("系统代理地址无效");
+                    throw new HttpRequestException(Strings.ProxyAddress);
                 return uri.Scheme == "socks" ? new UriBuilder(uri) { Scheme = "socks5" }.Uri : uri;
             }
             finally

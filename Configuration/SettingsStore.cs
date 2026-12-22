@@ -45,7 +45,7 @@ internal sealed class SettingsStore
         var saved = AppSettings.ReadTable(text);
         foreach (var (field, value) in parsed)
             if (field.Display(field.Read(saved)) != field.Display(value))
-                throw new InvalidDataException("无法确认保存后的值");
+                throw new InvalidDataException(Strings.SaveMismatch);
         // Validate the complete next startup, even when applying only a live change.
         var settings = AppSettings.FromTable(_directory, saved, FilePath);
         var pending = RestartChanges(saved).ToArray();
@@ -67,7 +67,7 @@ internal sealed class SettingsStore
         }
 
         if (File.ReadAllText(FilePath) != _text)
-            throw new IOException("配置文件已被外部修改，请关闭并重新打开设置");
+            throw new IOException(Strings.ConfigChanged);
         var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

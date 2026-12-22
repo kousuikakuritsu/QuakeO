@@ -15,9 +15,9 @@ internal static class TsunamiSimulation
         }
         return area.FirstWave switch
         {
-            TsunamiArea.Imminent => "即将到达",
-            TsunamiArea.Possible => "可能到达",
-            TsunamiArea.Confirmed => "已到达",
+            TsunamiArea.Imminent => Strings.ArrivalSoon,
+            TsunamiArea.Possible => Strings.ArrivalPossible,
+            TsunamiArea.Confirmed => Strings.ArrivalConfirmed,
             _ => area.FirstWave
         };
     }
@@ -31,8 +31,11 @@ internal static class TsunamiSimulation
         switch (first)
         {
             case "": break;
+            case var _ when first == Strings.ArrivalSoon:
             case "即将到达" or TsunamiArea.Imminent: first = TsunamiArea.Imminent; break;
+            case var _ when first == Strings.ArrivalPossible:
             case "可能到达" or TsunamiArea.Possible: first = TsunamiArea.Possible; break;
+            case var _ when first == Strings.ArrivalConfirmed:
             case "已到达" or TsunamiArea.Confirmed: first = TsunamiArea.Confirmed; break;
             default:
                 if (first.StartsWith('+') && int.TryParse(first.AsSpan(1), NumberStyles.None, Invariant, out var minutes)
@@ -44,7 +47,7 @@ internal static class TsunamiSimulation
                     && date.Year > 1)
                     at = new DateTimeOffset(date, JapanTime.Offset);
                 else
-                    throw new FormatException("首波请填日本时间、+0 至 +1440、即将到达、可能到达或已到达");
+                    throw new FormatException(Strings.InvalidArrival);
                 first = TsunamiArea.FormatArrival(at.Value, jst.Date);
                 break;
         }
@@ -53,7 +56,7 @@ internal static class TsunamiSimulation
         if (maximum.Length > 0)
         {
             if (!decimal.TryParse(maximum, NumberStyles.AllowDecimalPoint, Invariant, out var meters) || meters <= 0)
-                throw new FormatException("最大波高请填大于 0 的数值，单位为米");
+                throw new FormatException(Strings.InvalidWaveHeight);
             maximum = meters.ToString(Invariant) + " m";
         }
         return new TsunamiArea(code, name, level, first, maximum) { FirstWaveAt = at };
@@ -62,7 +65,7 @@ internal static class TsunamiSimulation
     public static TsunamiReport CreateReport(List<TsunamiArea> areas, DateTimeOffset now)
     {
         if (areas.Count == 0)
-            throw new ArgumentException("请至少选择一个地区", nameof(areas));
+            throw new ArgumentException(Strings.SelectArea, nameof(areas));
         // Sound and popup transitions read the nationwide maximum from the first area.
         var ordered = areas.OrderByDescending(a => a.Level).ThenBy(a => a.Code, StringComparer.Ordinal).ToArray();
         var status = ordered[0].Level == TsunamiLevel.Forecast ? TsunamiStatus.ForecastOnly : TsunamiStatus.Active;

@@ -73,7 +73,7 @@ internal sealed class KyoshinMonitor(HttpClient http, double[][] reference)
         {
             var p = items[i];
             if (!Valid(p))
-                throw new InvalidDataException("测站坐标无效");
+                throw new InvalidDataException(Strings.StationCoordinates);
             for (var j = next; j < Math.Min(next + 10, reference.Length); j++)
             {
                 var candidate = reference[j];
@@ -99,10 +99,10 @@ internal sealed class KyoshinMonitor(HttpClient http, double[][] reference)
         if (data is null || data.DataTime.Offset != JapanOffset || data.DataTime != target ||
             string.IsNullOrWhiteSpace(data.SiteConfigId) || string.IsNullOrEmpty(data.Intensity) ||
             data.Intensity.Length > 10000 || (_previous is not null && target <= _previous.Time))
-            throw new InvalidDataException("震度数据时间或格式不符");
+            throw new InvalidDataException(Strings.StationTime);
         foreach (var code in data.Intensity)
             if (code is < 'c' or > 'x')
-                throw new InvalidDataException("未知的测站编码");
+                throw new InvalidDataException(Strings.StationCode);
 
         if (_config != data.SiteConfigId || _stations.Length != data.Intensity.Length)
         {
@@ -110,7 +110,7 @@ internal sealed class KyoshinMonitor(HttpClient http, double[][] reference)
                 $"{node}/SiteList/sitelist.json?time={target.ToUnixTimeMilliseconds()}", token);
             var list = JsonSerializer.Deserialize<SiteList>(listBytes, Json);
             if (list?.SiteConfigId != data.SiteConfigId || list.Items?.Length != data.Intensity.Length)
-                throw new InvalidDataException("测站表与震度数据不匹配");
+                throw new InvalidDataException(Strings.StationMismatch);
             _stations = Resolve(list.Items);
             _config = list.SiteConfigId;
             _lastSeen = new long[_stations.Length];
@@ -169,7 +169,7 @@ internal sealed class KyoshinMonitor(HttpClient http, double[][] reference)
                     _node = 1 - _node;
                     lagMs = Math.Min(3000, lagMs + 200);
                     error(ex is HttpRequestException { StatusCode: { } status }
-                        ? $"HTTP {(int)status}" : ex is OperationCanceledException ? "连接超时" : ex.Message);
+                        ? $"HTTP {(int)status}" : ex is OperationCanceledException ? Strings.ConnectionTimeout : ex.Message);
                     var retrySeconds = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests }
                         ? 60 : Math.Min(30, 1 << Math.Min(failures++, 5));
                     await Task.Delay(TimeSpan.FromSeconds(retrySeconds), token);

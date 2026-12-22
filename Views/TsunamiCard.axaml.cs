@@ -80,7 +80,7 @@ public partial class TsunamiCard : UserControl
         if (second == _clockSecond)
             return;
         _clockSecond = second;
-        JapanTimeText.Text = now.ToJapanTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        JapanTimeText.Text = now.ToJapanTime().ToString(Strings.JapanClockFormat, CultureInfo.InvariantCulture);
     }
 
     internal void Advance(DateTimeOffset now)
@@ -105,16 +105,16 @@ public partial class TsunamiCard : UserControl
             Clear();
             var message = status switch
             {
-                TsunamiStatus.Cancelled => "报文已取消 · 状态待核实",
-                TsunamiStatus.Cleared => "官方已解除",
-                TsunamiStatus.Expired when settings.Debug => "官方期限已过 · 未确认解除",
-                TsunamiStatus.Stale => "数据失效 · 状态待核实",
-                TsunamiStatus.Unknown => "状态不明 · 请核对官方信息",
+                TsunamiStatus.Cancelled => Strings.TsunamiCancelled,
+                TsunamiStatus.Cleared => Strings.TsunamiCleared,
+                TsunamiStatus.Expired when settings.Debug => Strings.TsunamiExpired,
+                TsunamiStatus.Stale => Strings.TsunamiStale,
+                TsunamiStatus.Unknown => Strings.TsunamiUnknown,
                 _ => null
             };
             if (message is null)
                 return;
-            Status.Text = (report.IsReplay ? "【回放】" : "") + "JMA 海啸 · " + message;
+            Status.Text = (report.IsReplay ? Strings.ReplayBadge : "") + string.Format(Strings.TsunamiPrefix, message);
             Status.Foreground = Brushes.White;
             Footer.IsVisible = true;
             Table.IsVisible = true;
@@ -124,9 +124,9 @@ public partial class TsunamiCard : UserControl
 
         JapanClock.IsVisible = true;
         UpdateClock(now);
-        SourceLabel.Text = simulated ? "【模拟】" : report.IsReplay ? "【回放】" : "";
+        SourceLabel.Text = simulated ? Strings.SimulationTag : report.IsReplay ? Strings.ReplayBadge : "";
         Footer.IsVisible = missing > 0;
-        Status.Text = missing > 0 ? $"{missing} 区缺少地图线段" : "";
+        Status.Text = missing > 0 ? string.Format(Strings.MissingSegments, missing) : "";
         Status.Foreground = Brushes.Gold;
         var priority = !simulated && !_simulated && _report is not null
             ? TsunamiTable.PriorityObservation(_areas, areas, _report.Observations, report.Observations)
@@ -173,7 +173,7 @@ public partial class TsunamiCard : UserControl
             if (line.IsVisible)
                 line.SetRow(page[i], _now);
         }
-        PageNumber.Text = _pages.Count > 1 ? $"{index + 1} / {_pages.Count}" : "";
+        PageNumber.Text = _pages.Count > 1 ? string.Format(Strings.PageCount, index + 1, _pages.Count) : "";
         PageNumber.IsVisible = _pages.Count > 1;
     }
 }

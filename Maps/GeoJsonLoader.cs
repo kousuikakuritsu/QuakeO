@@ -14,7 +14,7 @@ public static class GeoJsonLoader
     {
         if (!Directory.Exists(directoryPath))
         {
-            throw new DirectoryNotFoundException($"GeoJSON directory does not exist: {directoryPath}");
+            throw new DirectoryNotFoundException(string.Format(Strings.GeoMissingDirectory, directoryPath));
         }
 
         var pathComparison = OperatingSystem.IsWindows()
@@ -32,7 +32,7 @@ public static class GeoJsonLoader
             .ToArray();
         if (files.Length == 0)
         {
-            throw new InvalidDataException($"No GeoJSON files found in: {directoryPath}");
+            throw new InvalidDataException(string.Format(Strings.GeoMissingFiles, directoryPath));
         }
 
         return files;
@@ -59,7 +59,7 @@ public static class GeoJsonLoader
                 AddLine(line, lines);
         }
         if (result.Count == 0 || result.Values.Any(lines => lines.Count == 0))
-            throw new InvalidDataException("海啸区划缺少有效海岸线");
+            throw new InvalidDataException(Strings.MissingCoastline);
         return result;
     }
 
@@ -76,7 +76,7 @@ public static class GeoJsonLoader
         if (regions.Count != expectedCodes.Length ||
             !regions.Select(region => region.Code).ToHashSet().SetEquals(expectedCodes))
         {
-            throw new InvalidDataException("台湾区划应包含本岛及澎湖的 20 个县市。");
+            throw new InvalidDataException(Strings.InvalidTaiwanAreas);
         }
 
         return regions;
@@ -169,7 +169,7 @@ public static class GeoJsonLoader
         var root = document.RootElement;
         if (!root.TryGetProperty("features", out var features) || features.ValueKind != JsonValueKind.Array)
         {
-            throw new InvalidDataException($"GeoJSON must be a FeatureCollection with a features array: {filePath}");
+            throw new InvalidDataException(string.Format(Strings.GeoFeatures, filePath));
         }
 
         var result = new List<SeismicRegion>();
@@ -234,7 +234,7 @@ public static class GeoJsonLoader
         var root = document.RootElement;
         if (!root.TryGetProperty("features", out var features) || features.ValueKind != JsonValueKind.Array)
         {
-            throw new InvalidDataException($"GeoJSON must be a FeatureCollection with a features array: {path}");
+            throw new InvalidDataException(string.Format(Strings.GeoFeatures, path));
         }
 
         foreach (var feature in features.EnumerateArray())

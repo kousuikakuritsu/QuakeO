@@ -63,14 +63,14 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            dialog.ShowError("无法读取当前配置文件 · " + ex.Message);
+            dialog.ShowError(string.Format(Strings.ReadConfigError, ex.Message));
         }
         return dialog;
     }
 
     internal static ProcessStartInfo RestartCommand()
     {
-        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("无法确定程序路径");
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException(Strings.MissingExecutable);
         var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = Environment.CurrentDirectory,
@@ -87,7 +87,7 @@ public partial class MainWindow
 
     private void RestartApplication()
     {
-        using var next = Process.Start(RestartCommand()) ?? throw new InvalidOperationException("无法启动新进程");
+        using var next = Process.Start(RestartCommand()) ?? throw new InvalidOperationException(Strings.RestartFailed);
         ExitApplication();
     }
 
@@ -129,7 +129,7 @@ public partial class MainWindow
         {
             _map.ConsumeRenderedFrameCount();
             _statusStopwatch.Restart();
-            FpsText.Text = "-- FPS";
+            FpsText.Text = Strings.FpsPending;
             FpsText.IsVisible = settings.ShowFps;
             UpdateHistoryInset();
         }
@@ -181,8 +181,8 @@ public partial class MainWindow
             if (_focusedEarthquakeInformation is { } info)
             {
                 EventCard.ShowInformation(settings, info, _map.FlashAreas, _map.FlashPeak);
-                if (_viewingHistory && field.Section == "intensity" && ObservationStatus.Text is "模型估算" or "无分区数据")
-                    ObservationStatus.Text = _map.ShowingInformationEstimate ? "模型估算" : "无分区数据";
+                if (_viewingHistory && field.Section == "intensity" && (ObservationStatus.Text == Strings.ModelEstimate || ObservationStatus.Text == Strings.NoRegions))
+                    ObservationStatus.Text = _map.ShowingInformationEstimate ? Strings.ModelEstimate : Strings.NoRegions;
             }
             else if ((uint)_focusedEarthquakeIndex < (uint)_earthquakes.Count)
                 EventCard.ShowAlert(settings, _earthquakes[_focusedEarthquakeIndex], _map.GetSimulationPeak(_focusedEarthquakeIndex));

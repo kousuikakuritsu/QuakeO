@@ -65,7 +65,7 @@ public partial class LocalAlertCard : UserControl
         var seconds = local.SecondsLeft(now);
         if (_seconds != seconds)
         {
-            _countdown.Text = seconds > 0 ? $"{seconds}秒" : "已抵达";
+            _countdown.Text = seconds > 0 ? string.Format(Strings.Seconds, seconds) : Strings.Arrived;
             _seconds = seconds;
         }
         _remaining.ScaleX = local.TravelSeconds > 0
@@ -80,7 +80,7 @@ public partial class LocalAlertCard : UserControl
         _badge.Background = new SolidColorBrush(color);
         var ink = color.R * 299 + color.G * 587 + color.B * 114 > 185000 ? Brushes.Black : Brushes.White;
         _number.Fill = _minus.Background = _plus.Background = _caption.Foreground = ink;
-        _caption.Text = (local.Simulation ? "模拟 · " : "") + (shindo ? "预估本地震度" : "预估本地烈度");
+        _caption.Text = (local.Simulation ? Strings.SimulationPrefix : "") + (shindo ? Strings.LocalShindo : Strings.LocalIntensity);
         _modifier.IsVisible = shindo && band is >= 5 and <= 8;
         _plus.IsVisible = band is 6 or 8;
         var digit = shindo ? band switch { 5 or 6 => 5, 7 or 8 => 6, 9 => 7, _ => band } : band;

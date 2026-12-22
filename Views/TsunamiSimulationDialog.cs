@@ -14,7 +14,7 @@ internal sealed class TsunamiSimulationDialog : Window
     public TsunamiSimulationDialog(IReadOnlyDictionary<string, string> names, TsunamiReport? previous,
         TimeProvider clock, bool showForecast, Action<TsunamiReport> publish, Action clear)
     {
-        Title = "F11 模拟海啸预警";
+        Title = Strings.TsunamiSimulationTitle;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Width = 850;
         Height = 600;
@@ -24,10 +24,10 @@ internal sealed class TsunamiSimulationDialog : Window
         var levels = Enum.GetValues<TsunamiLevel>().Where(l => showForecast || l != TsunamiLevel.Forecast).ToArray();
         var labels = levels.Select(level => level switch
         {
-            TsunamiLevel.MajorWarning => "大海啸警报",
-            TsunamiLevel.Warning => "海啸警报",
-            TsunamiLevel.Advisory => "海啸注意报",
-            _ => "海啸预报"
+            TsunamiLevel.MajorWarning => Strings.MajorWarning,
+            TsunamiLevel.Warning => Strings.TsunamiWarning,
+            TsunamiLevel.Advisory => Strings.AdvisoryLevel,
+            _ => Strings.ForecastLevel
         }).ToArray();
         ComboBox LevelPicker(TsunamiLevel level) => new()
         {
@@ -38,18 +38,18 @@ internal sealed class TsunamiSimulationDialog : Window
 
         var list = new StackPanel { Spacing = 5 };
         var rows = new List<Row>();
-        var select = new Button { Content = "全选" };
-        var reset = new Button { Content = "清空选择" };
+        var select = new Button { Content = Strings.SelectAll };
+        var reset = new Button { Content = Strings.ClearSelection };
         var batch = LevelPicker(TsunamiLevel.Warning);
         batch.Width = 146;
-        var apply = new Button { Content = "应用到已选地区" };
-        var submit = new Button { Content = previous is null ? "发布模拟预警" : "更新模拟预警", IsDefault = true };
+        var apply = new Button { Content = Strings.ApplySelection };
+        var submit = new Button { Content = previous is null ? Strings.IssueSimulation : Strings.UpdateSimulation, IsDefault = true };
         var status = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         var error = new TextBlock { Foreground = Brushes.Orange, TextWrapping = TextWrapping.Wrap };
         void Refresh()
         {
             var count = rows.Count(row => row.Include.IsChecked == true);
-            status.Text = $"已选 {count} / {rows.Count} 区";
+            status.Text = string.Format(Strings.AreaCount, count, rows.Count);
             submit.IsEnabled = apply.IsEnabled = count > 0;
             error.Text = "";
         }
@@ -65,12 +65,12 @@ internal sealed class TsunamiSimulationDialog : Window
             var level = LevelPicker(old?.Level ?? TsunamiLevel.Warning);
             var arrival = new TextBox
             {
-                PlaceholderText = "HH:mm 或 +分钟",
+                PlaceholderText = Strings.ArrivalPlaceholder,
                 Text = old is null ? "" : TsunamiSimulation.ArrivalInput(old, now)
             };
             var height = new TextBox
             {
-                PlaceholderText = "如 3.5",
+                PlaceholderText = Strings.HeightPlaceholder,
                 Text = old?.MaxWave.Replace(" m", "", StringComparison.Ordinal) ?? ""
             };
             var row = new Row(code, name, include, level, arrival, height);
@@ -101,7 +101,7 @@ internal sealed class TsunamiSimulationDialog : Window
                 }
                 catch (FormatException ex)
                 {
-                    error.Text = $"{row.Name} · {ex.Message}";
+                    error.Text = string.Format(Strings.NamedError, row.Name, ex.Message);
                     row.Include.BringIntoView();
                     return;
                 }
@@ -123,11 +123,11 @@ internal sealed class TsunamiSimulationDialog : Window
             Spacing = 9,
             Children =
             {
-                new TextBlock { Text = FormattableString.Invariant($"仅本机模拟   ·   F12 解除    |    打开时的日本时间 {now.ToJapanTime():yyyy-MM-dd HH:mm}"), FontSize = 16 },
-                new TextBlock { Text = "首波可填当天 HH:mm、yyyy-MM-dd HH:mm、+分钟、即将到达、可能到达或已到达。留空显示 —。", FontSize = 13 },
+                new TextBlock { Text = string.Format(System.Globalization.CultureInfo.InvariantCulture, Strings.TsunamiSimulationTime, now.ToJapanTime()), FontSize = 16 },
+                new TextBlock { Text = Strings.ArrivalHelp, FontSize = 13 },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10,
                     Children = { select, reset, batch, apply, status } },
-                Columns(Label("地区"), Label("警报等级"), Label("首波预计到达（日本时间）"), Label("最大波高（米）"))
+                Columns(Label(Strings.Area), Label(Strings.Level), Label(Strings.ArrivalJapan), Label(Strings.WaveHeight))
             }
         };
         var footer = new DockPanel { LastChildFill = true };

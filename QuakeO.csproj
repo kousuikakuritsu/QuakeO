@@ -51,6 +51,14 @@
     <ItemGroup>
         <AvaloniaResource Include="QuakeO.png" />
         <AvaloniaResource Include="QuakeO_banner.png" />
+        <Using Include="QuakeO.Localization" />
+        <EmbeddedResource Update="Localization/Strings.resx">
+            <StronglyTypedLanguage>C#</StronglyTypedLanguage>
+            <StronglyTypedNamespace>QuakeO.Localization</StronglyTypedNamespace>
+            <StronglyTypedClassName>Strings</StronglyTypedClassName>
+            <StronglyTypedFileName>$(IntermediateOutputPath)Strings.g.cs</StronglyTypedFileName>
+            <PublicClass>true</PublicClass>
+        </EmbeddedResource>
         <AvaloniaResource Include="Fonts/*.ttf" />
         <AvaloniaResource Include="Fonts/*.otf" />
         <None Update="Fonts/*-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

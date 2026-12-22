@@ -283,7 +283,7 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             _commandSender = senderForConnection;
-            ReplayCommandHint.Text = "Enter 发送 · Esc 取消";
+            ReplayCommandHint.Text = Strings.ReplayHint;
             ReplayCommandPanel.IsVisible = true;
             ReplayCommandInput.Focus();
             return;
@@ -321,7 +321,7 @@ public partial class MainWindow : Window
         _f9IsDown = true;
         if (!_settings.SimulationEnabled)
         {
-            _debugStatus.Text = "模拟预警已在配置中禁用";
+            _debugStatus.Text = Strings.SimulationDisabled;
             return;
         }
 
@@ -340,7 +340,7 @@ public partial class MainWindow : Window
             if (dialog.CreatedEarthquake is { } earthquake)
             {
                 QueueEarthquake(earthquake);
-                _debugStatus.Text = "已触发 F9 模拟预警";
+                _debugStatus.Text = Strings.SimulationStarted;
             }
         };
         dialog.Show(this);
@@ -364,19 +364,19 @@ public partial class MainWindow : Window
         var text = ReplayCommandInput.Text;
         if (string.IsNullOrWhiteSpace(text))
         {
-            ReplayCommandHint.Text = "请输入消息内容";
+            ReplayCommandHint.Text = Strings.ReplayEmpty;
             ReplayCommandInput.Focus();
             return;
         }
         if (!ReferenceEquals(send, _wolfxClient?.ReplaySender))
         {
-            ReplayCommandHint.Text = "连接已变化，请取消后重新打开";
+            ReplayCommandHint.Text = Strings.ReplayDisconnected;
             return;
         }
         _sendingCommand = true;
         ReplaySend.IsEnabled = ReplayCancel.IsEnabled = false;
         ReplayCommandInput.IsReadOnly = true;
-        ReplayCommandHint.Text = "正在发送…";
+        ReplayCommandHint.Text = Strings.Sending;
         try
         {
             await send(text);
@@ -384,7 +384,7 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or
                                    InvalidOperationException or OperationCanceledException or IOException)
         {
-            ReplayCommandHint.Text = "发送失败，请检查 WebSocket 连接";
+            ReplayCommandHint.Text = Strings.SendFailed;
             return;
         }
         finally
@@ -395,7 +395,7 @@ public partial class MainWindow : Window
         }
         CloseReplayCommand();
         UpdateDebugStatus();
-        _debugStatus.Text += (_debugStatus.Text?.Length > 0 ? "；" : "") + "回放消息已发送";
+        _debugStatus.Text += (_debugStatus.Text?.Length > 0 ? "；" : "") + Strings.ReplaySent;
     }
 
     private void BeginMapPick(Window owner)
@@ -408,8 +408,8 @@ public partial class MainWindow : Window
         _pickOwner = owner;
         _map.BeginPointPicking();
         PickHintText.Text = owner is SettingsWindow
-            ? "单击选择所在地  ·  滚轮缩放  ·  左键拖动  ·  Esc 取消"
-            : "单击选择模拟震央  ·  滚轮缩放  ·  左键拖动  ·  Esc 取消";
+            ? Strings.PickSite
+            : Strings.PickEpicenter;
         PickHint.IsVisible = true;
         History.IsVisible = false;
         ConnectionNotice.IsVisible = false;
@@ -473,7 +473,7 @@ public partial class MainWindow : Window
         if (removed > 0)
         {
             RefreshAfterRemoval(focusRemoved);
-            _debugStatus.Text = $"已清除 {removed} 条模拟预警";
+            _debugStatus.Text = string.Format(Strings.SimulationsCleared, removed);
         }
     }
 
@@ -581,7 +581,7 @@ public partial class MainWindow : Window
                     {
                         if (_closed || !_stationFailed)
                             return;
-                        _stationStatus = $"強震モニタ重试中（{message}）";
+                        _stationStatus = string.Format(Strings.MonitorRetry, message);
                         UpdateDebugStatus();
                     });
                 }, token);
@@ -623,7 +623,7 @@ public partial class MainWindow : Window
             }
             catch (ArgumentException)
             {
-                ConnectionHint.Text = "推送地址无效。请使用 ws:// 或 wss:// 开头的地址，修改配置后重启 QuakeO。";
+                ConnectionHint.Text = Strings.InvalidEndpointHint;
                 _invalidWolfxAddress = true;
                 UpdateConnectionNotice();
             }
@@ -641,12 +641,12 @@ public partial class MainWindow : Window
         }
         if (!_settings.SimulationEnabled || _map.TsunamiNames is not { } names)
         {
-            _debugStatus.Text = _settings.SimulationEnabled ? "海啸区划不可用" : "模拟功能已禁用";
+            _debugStatus.Text = _settings.SimulationEnabled ? Strings.MissingTsunamiMap : Strings.SimulationUnavailable;
             return;
         }
         if (_tsunami?.StatusAt(_clock.GetUtcNow()) == TsunamiStatus.Active)
         {
-            _debugStatus.Text = "当前有真实海啸注意报或警报，暂停模拟";
+            _debugStatus.Text = Strings.ActiveTsunami;
             return;
         }
         var dialog = new TsunamiSimulationDialog(names, _simulatedTsunami, _clock, _settings.ShowTsunamiForecast, report =>
@@ -736,8 +736,8 @@ public partial class MainWindow : Window
         _map.SetKyoshinFrame(frame);
         if (!_settings.Debug)
             return;
-        _stationStatus = frame is null ? "強震モニタ数据已过期" :
-            $"強震モニタ（Yahoo! JAPAN / NIED）{frame.Stations.Length} 站 {frame.Time:HH:mm:ss} JST";
+        _stationStatus = frame is null ? Strings.MonitorStale :
+            string.Format(Strings.MonitorStatus, frame.Stations.Length, frame.Time);
         UpdateDebugStatus();
     }
 
@@ -784,9 +784,9 @@ public partial class MainWindow : Window
             return;
 
         _lastDisplaySecond = second;
-        var replay = _clock.Enabled && !_clock.Waiting ? "回放 " : "";
+        var replay = _clock.Enabled && !_clock.Waiting ? Strings.ReplayPrefix : "";
         var clock = _settings.Debug ? ReplayTimeText : ClockText;
-        clock.Text = $"{replay}{now.ToLocalTime():yyyy-MM-dd HH:mm:ss}";
+        clock.Text = string.Format(Strings.LocalClock, replay, now.ToLocalTime());
     }
 
     private void UpdateStatusCounters()
@@ -798,9 +798,9 @@ public partial class MainWindow : Window
         }
 
         if (_settings.ShowFps)
-            FpsText.Text = $"{_map.ConsumeRenderedFrameCount() / elapsed.TotalSeconds:F0} FPS";
+            FpsText.Text = string.Format(Strings.FrameRate, _map.ConsumeRenderedFrameCount() / elapsed.TotalSeconds);
         if (_settings.Debug && _settings.WolfxReplay && !_clock.Waiting)
-            ReplayTimeText.Text = $"回放 · {_clock.GetUtcNow().ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}";
+            ReplayTimeText.Text = string.Format(Strings.ReplayClock, _clock.GetUtcNow().ToLocalTime());
         _statusStopwatch.Restart();
     }
 
@@ -1051,7 +1051,7 @@ public partial class MainWindow : Window
             _ = ShowObservationsAsync(information);
         else if (fromHistory)
         {
-            ObservationStatus.Text = _map.ShowingInformationEstimate ? "模型估算" : "无分区数据";
+            ObservationStatus.Text = _map.ShowingInformationEstimate ? Strings.ModelEstimate : Strings.NoRegions;
             ObservationStatus.IsVisible = true;
         }
     }
@@ -1068,7 +1068,7 @@ public partial class MainWindow : Window
     {
         using var request = new CancellationTokenSource();
         _observationRequest = request;
-        ObservationStatus.Text = _map.ShowingInformationEstimate ? "模型估算" : "日本 取得中";
+        ObservationStatus.Text = _map.ShowingInformationEstimate ? Strings.ModelEstimate : Strings.JapanFetching;
         ObservationStatus.IsVisible = true;
         try
         {
@@ -1077,7 +1077,7 @@ public partial class MainWindow : Window
             if (_closed || request.IsCancellationRequested || !ReferenceEquals(_focusedEarthquakeInformation, info))
                 return;
             var shown = bands is not null && _map.ShowObservations(info, bands);
-            ObservationStatus.Text = shown ? "日本 実測" : _map.ShowingInformationEstimate ? "模型估算" : "日本 未取得";
+            ObservationStatus.Text = shown ? Strings.JapanObserved : _map.ShowingInformationEstimate ? Strings.ModelEstimate : Strings.JapanMissing;
             if (shown && bands is not null && info.Observations is null)
                 History.RememberObservations(info, bands);
             if (info.IsJmaFlash && shown && bands is not null)

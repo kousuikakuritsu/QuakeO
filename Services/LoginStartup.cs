@@ -8,7 +8,7 @@ internal static class LoginStartup
 
     internal static void SetEnabled(bool enabled)
     {
-        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("无法确定程序路径");
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException(Strings.MissingExecutable);
         var entryPoint = Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
             ? Path.GetFullPath(Environment.GetCommandLineArgs()[0])
             : null;
@@ -24,7 +24,7 @@ internal static class LoginStartup
                 if (registered == command)
                     return;
                 if (command.Length > 260)
-                    throw new InvalidOperationException("程序路径过长，请移到较短的路径后重试");
+                    throw new InvalidOperationException(Strings.PathTooLong);
                 using var key = Registry.CurrentUser.CreateSubKey(run);
                 key.SetValue(name, command, RegistryValueKind.String);
             }
@@ -43,7 +43,7 @@ internal static class LoginStartup
             SetDesktopEntry(config, command, enabled);
         }
         else if (enabled)
-            throw new PlatformNotSupportedException("开机自启仅支持 Windows 和 Linux");
+            throw new PlatformNotSupportedException(Strings.StartupUnsupported);
     }
 
     internal static string Command(string executable, string? entryPoint, bool desktopEntry)
@@ -51,7 +51,7 @@ internal static class LoginStartup
         string Quote(string value)
         {
             if (value.Contains('\n') || value.Contains('\r'))
-                throw new InvalidOperationException("程序路径不能包含换行");
+                throw new InvalidOperationException(Strings.InvalidPath);
             if (desktopEntry)
             {
                 // Exec is parsed twice: first as a desktop-entry string, then as quoted arguments.

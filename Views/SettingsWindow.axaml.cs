@@ -64,7 +64,7 @@ public partial class SettingsWindow : Window
         _store = store;
         _apply = apply;
         FileLocation.Text = Path.GetFileName(store.FilePath) == "config.local.toml"
-            ? $"开发模式 · config.local.toml · {store.FilePath}"
+            ? string.Format(Strings.DevelopmentConfig, store.FilePath)
             : store.FilePath;
         ToolTip.SetTip(FileLocation, store.FilePath);
         Restart.Click += (_, _) =>
@@ -73,7 +73,7 @@ public partial class SettingsWindow : Window
             if (_errors.Count > 0 || store.PendingRestart.Count == 0)
                 return;
             try { restart(); }
-            catch (Exception ex) { Message("无法重启 · " + ex.Message, Failure); }
+            catch (Exception ex) { Message(string.Format(Strings.RestartError, ex.Message), Failure); }
         };
         Categories.ItemsSource = Setting.Groups.Select(g => g.Title).ToArray();
         Categories.SelectionChanged += (_, _) =>
@@ -109,11 +109,11 @@ public partial class SettingsWindow : Window
             _apply(settings, lat);
             UpdateFooter();
             if (settings.Location is null)
-                Message("已保存坐标 · 打开「启用所在地」后显示标记和本地提醒", Amber);
+                Message(Strings.LocationSaved, Amber);
         }
         catch (Exception ex)
         {
-            ShowError("无法设置所在地 · " + ex.Message);
+            ShowError(string.Format(Strings.LocationError, ex.Message));
         }
     }
 
@@ -127,10 +127,10 @@ public partial class SettingsWindow : Window
             f.Label.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             f.Id.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             f.Hint.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        Heading.Text = query.Length == 0 ? group.Title : $"搜索结果 · {items.Length}";
-        Description.Text = items.Length == 0 ? "未找到匹配项，请尝试其他关键词" :
-            items.Any(f => f.IsColor) ? "点击色块选择颜色，或输入 #RRGGBB 或 #AARRGGBB。更改自动保存。" :
-            "更改自动保存，标有「需重启」的设置将在重启后生效。";
+        Heading.Text = query.Length == 0 ? group.Title : string.Format(Strings.SearchResults, items.Length);
+        Description.Text = items.Length == 0 ? Strings.NoResults :
+            items.Any(f => f.IsColor) ? Strings.ColorHelp :
+            Strings.SaveHelp;
         AdvancedWarning.IsVisible = items.Any(f => f.IsAdvanced);
         PickLocation.IsVisible = items.Any(f => f.IsCoordinate || f.Id == "location.enabled");
         Rows.Children.Clear();
@@ -157,9 +157,9 @@ public partial class SettingsWindow : Window
         var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         title.Children.Add(new TextBlock { Text = field.Label, FontSize = 15, FontWeight = FontWeight.Medium });
         if (field.IsAdvanced)
-            title.Children.Add(new TextBlock { Text = "高级", FontSize = 12, Foreground = Amber, VerticalAlignment = VerticalAlignment.Center });
+            title.Children.Add(new TextBlock { Text = Strings.Advanced, FontSize = 12, Foreground = Amber, VerticalAlignment = VerticalAlignment.Center });
         if (field.Restart)
-            title.Children.Add(new TextBlock { Text = "需重启", FontSize = 12, Foreground = Amber, VerticalAlignment = VerticalAlignment.Center });
+            title.Children.Add(new TextBlock { Text = Strings.RestartRequired, FontSize = 12, Foreground = Amber, VerticalAlignment = VerticalAlignment.Center });
         var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(title);
         if (field.Hint.Length > 0)
@@ -196,8 +196,8 @@ public partial class SettingsWindow : Window
             var toggle = new ToggleSwitch
             {
                 IsChecked = bool.TryParse(current, out var enabled) && enabled,
-                OnContent = "开启",
-                OffContent = "关闭",
+                OnContent = Strings.Enabled,
+                OffContent = Strings.Disabled,
                 MinWidth = 92
             };
             toggle.IsCheckedChanged += (_, _) =>
@@ -211,7 +211,7 @@ public partial class SettingsWindow : Window
                     toggle.IsChecked = bool.Parse(_store.Get(field));
                     _rows[field].BorderBrush = null;
                     UpdateFooter();
-                    ShowError($"{field.Label} · {error}");
+                    ShowError(string.Format(Strings.NamedError, field.Label, error));
                 }
             };
             return toggle;
@@ -219,8 +219,8 @@ public partial class SettingsWindow : Window
         if (field.IsShindo || field.Id == "kyoshin_monitor.style")
         {
             var values = field.IsShindo ? Setting.ShindoChoices : ["mix", "nied", "srev"];
-            string[] labels = field.IsShindo ? ["0", "1", "2", "3", "4", "5 弱", "5 强", "6 弱", "6 强", "7"]
-                : ["混合", "NIED", "SREV"];
+            string[] labels = field.IsShindo ? ["0", "1", "2", "3", "4", Strings.Choice5Weak, Strings.Choice5Strong, Strings.Choice6Weak, Strings.Choice6Strong, "7"]
+                : [Strings.Mixed, Strings.NiedStyle, Strings.SrevStyle];
             var combo = new ComboBox
             {
                 ItemsSource = labels,
@@ -235,7 +235,7 @@ public partial class SettingsWindow : Window
             return combo;
         }
 
-        var box = new TextBox { Text = current, PlaceholderText = field.IsCoordinate ? "未设置" : "" };
+        var box = new TextBox { Text = current, PlaceholderText = field.IsCoordinate ? Strings.NotSet : "" };
         if (!wide)
             box.Width = 132;
         if (field.IsCoordinate)
@@ -252,8 +252,8 @@ public partial class SettingsWindow : Window
                 Margin = new Thickness(0, 0, 9, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            ToolTip.SetTip(preview, "点击选择颜色");
-            Avalonia.Automation.AutomationProperties.SetName(preview, "选择" + field.Label);
+            ToolTip.SetTip(preview, Strings.ChooseColor);
+            Avalonia.Automation.AutomationProperties.SetName(preview, string.Format(Strings.ChooseField, field.Label));
             preview.ColorChanged += (_, _) =>
             {
                 if (!syncingColor)
@@ -279,7 +279,7 @@ public partial class SettingsWindow : Window
             _pending[field] = input;
             _debounce.Stop();
             _debounce.Start();
-            Message("正在编辑…", Muted);
+            Message(Strings.Editing, Muted);
         };
         box.LostFocus += (_, _) => Flush();
         if (preview is null)
@@ -325,18 +325,18 @@ public partial class SettingsWindow : Window
     {
         var pending = _store.PendingRestart;
         Restart.IsVisible = pending.Count != 0;
-        Restart.Content = $"重启 QuakeO  ·  {pending.Count}";
+        Restart.Content = string.Format(Strings.RestartButton, pending.Count);
         Restart.IsEnabled = _errors.Count == 0;
         ToolTip.SetTip(Restart, string.Join("\n", Setting.All.Where(f => pending.Contains(f.Id)).Select(f => f.Label)));
         if (_errors.Count > 0)
         {
             var (field, message) = _errors.First();
-            Message($"{field.Label} · {message}。本项未应用，关闭时将放弃无效输入。", Failure);
+            Message(string.Format(Strings.FieldError, field.Label, message), Failure);
         }
         else if (pending.Count > 0)
-            Message($"已保存 · {pending.Count} 项等待重启", Amber);
+            Message(string.Format(Strings.PendingRestart, pending.Count), Amber);
         else
-            Message("自动保存已开启 · 更改即时生效", Accent);
+            Message(Strings.AutoSave, Accent);
     }
 
     private void Message(string text, IBrush brush)

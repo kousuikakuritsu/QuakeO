@@ -27,7 +27,7 @@ public partial class App : Application
             }
             catch (Exception ex)
             {
-                startupError = "无法同步开机自启设置 · " + ex.Message;
+                startupError = string.Format(Strings.StartupSyncError, ex.Message);
             }
             if (autoStarted && !settings.AutoStart)
             {
@@ -62,14 +62,14 @@ public partial class App : Application
 
     internal void RegisterTray(MainWindow window)
     {
-        var open = new NativeMenuItem("打开界面");
-        var quit = new NativeMenuItem("退出");
+        var open = new NativeMenuItem(Strings.TrayOpen);
+        var quit = new NativeMenuItem(Strings.TrayQuit);
         open.Click += (_, _) => window.RestoreFromTray();
         quit.Click += (_, _) => window.ExitApplication();
         var tray = new TrayIcon
         {
             Icon = window.Icon,
-            ToolTipText = "QuakeO 地震预警",
+            ToolTipText = Strings.AppTitle,
             Menu = new NativeMenu { Items = { open, new NativeMenuItemSeparator(), quit } },
             IsVisible = true
         };

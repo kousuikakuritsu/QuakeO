@@ -240,7 +240,7 @@ public sealed class VectorTileCache : IDisposable
         {
             using var image = SKImage.FromBitmap(bitmap);
             using var encoded = image.Encode(SKEncodedImageFormat.Png, 100)
-                ?? throw new InvalidDataException($"Unable to encode map tile {key} as PNG.");
+                ?? throw new InvalidDataException(string.Format(Strings.TileEncoding, key));
             using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 encoded.SaveTo(stream);

@@ -69,7 +69,7 @@ internal sealed class JmaFlashFeed(HttpClient http)
         response.EnsureSuccessStatusCode();
         using var index = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
         if (index.RootElement.ValueKind != JsonValueKind.Array)
-            throw new JsonException("JMA 地震目录格式无效");
+            throw new JsonException(Strings.JmaInvalidCatalog);
         var candidate = SelectFlash(index.RootElement, clock.GetUtcNow());
         EarthquakeInformation? result = null;
         if (candidate is { } current && current.File != _lastFile)

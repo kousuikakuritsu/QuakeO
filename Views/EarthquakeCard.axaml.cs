@@ -54,10 +54,10 @@ public partial class EarthquakeCard : UserControl
         FlashNote.IsVisible = false;
         if (info.IsJmaFlash)
         {
-            Location.SetLocation("震度速報", FontFamily);
+            Location.SetLocation(Strings.JapanFlash, FontFamily);
             SourceDetails.IsVisible = true;
             Magnitude.Text = "";
-            Depth.Text = "調査中";
+            Depth.Text = Strings.JapanPending;
         }
     }
 
@@ -65,11 +65,11 @@ public partial class EarthquakeCard : UserControl
     {
         var jp = quake.Source == EarthquakeSource.Jma;
         var headline = jp
-            ? quake.IsWarning ? "緊急地震速報（警報）" : "緊急地震速報（予報）"
-            : quake.IsWarning ? "地震预警（警报）" : "地震预警（预报）";
+            ? quake.IsWarning ? Strings.JapanWarning : Strings.JapanAdvisory
+            : quake.IsWarning ? Strings.Warning : Strings.Advisory;
         var report = quake.IsFinal
-            ? jp ? "最終報" : "最终报"
-            : quake.Serial is int serial ? $"第 {serial} {(jp ? "報" : "报")}" : "";
+            ? jp ? Strings.JapanFinal : Strings.FinalReport
+            : quake.Serial is int serial ? string.Format(jp ? Strings.JapanSerial : Strings.SerialReport, serial) : "";
         SetHeader(settings, quake.Source, headline, report, quake.IsWarning ? Brushes.Red : Brushes.Yellow,
             quake.IsWarning ? Brushes.White : Ink);
 
@@ -78,21 +78,21 @@ public partial class EarthquakeCard : UserControl
             var china = simulation?.Scale == IntensityRegionScale.ChinaMacroseismic;
             // A zero China band means below the configured display threshold.
             var band = china && simulation?.Band == 0 ? null : simulation?.Band;
-            SetPeak(settings, !china, band, null, china ? "本地预估最大烈度" : "本地预估最大震度");
+            SetPeak(settings, !china, band, null, china ? Strings.LocalPeakIntensity : Strings.LocalPeakShindo);
         }
         else if (jp || quake.IntensityScale == IntensityScale.Shindo)
         {
             SetPeak(settings, true, Shindo.GetBand(quake.EstimatedMaximumIntensity), null,
-                jp ? "予想最大震度" : "预计最大震度");
+                jp ? Strings.JapanExpectedShindo : Strings.ExpectedShindo);
         }
         else
         {
             SetChinaPeak(settings, quake.EstimatedMaximumIntensity?.ToString("0.#", CultureInfo.InvariantCulture),
-                "预计最大烈度");
+                Strings.ExpectedIntensity);
         }
 
-        var depth = quake.DepthKnown ? FormattableString.Invariant($"{quake.DepthKm:0.###}km") : jp ? "不明" : "待定";
-        SetDetails(jp, quake.Title, quake.OriginTimeUtc, FormattableString.Invariant($"M{quake.Magnitude:F1}"),
+        var depth = quake.DepthKnown ? FormattableString.Invariant($"{quake.DepthKm:0.###}km") : jp ? Strings.UnknownValue : Strings.PendingValue;
+        SetDetails(jp, quake.Title, quake.OriginTimeUtc, string.Format(CultureInfo.InvariantCulture, Strings.MagnitudeFormat, quake.Magnitude.ToString("F1", CultureInfo.InvariantCulture)),
             depth, null, quake.Latitude, quake.Longitude);
     }
 
@@ -100,28 +100,28 @@ public partial class EarthquakeCard : UserControl
         string? flashAreas = null, int? flashPeak = null)
     {
         var jp = info.Source == EarthquakeSource.Jma;
-        SetHeader(settings, info.Source, jp ? info.Title : "地震信息",
+        SetHeader(settings, info.Source, jp ? info.Title : Strings.EventInfo,
             jp ? "" : info.AdditionalInformation ?? "", InformationBlue, Brushes.White);
         if (jp)
-            SetPeak(settings, true, flashPeak ?? Shindo.GetBand(Shindo.Parse(info.MaximumIntensity)), null, "最大震度");
+            SetPeak(settings, true, flashPeak ?? Shindo.GetBand(Shindo.Parse(info.MaximumIntensity)), null, Strings.JapanPeakShindo);
         else
-            SetChinaPeak(settings, info.MaximumIntensity, "最大烈度");
+            SetChinaPeak(settings, info.MaximumIntensity, Strings.MaxIntensity);
 
         if (info.IsJmaFlash)
         {
             FlashNote.IsVisible = true;
             SourceDetails.IsVisible = false;
-            Location.SetLocation(flashAreas ?? "震度３以上を観測", FontFamily);
-            Note.Text = "最大震度を観測した地域";
+            Location.SetLocation(flashAreas ?? Strings.JapanFlashObserved, FontFamily);
+            Note.Text = Strings.JapanFlashRegions;
             Note.IsVisible = flashAreas is not null;
-            Origin.Text = "検知 " + info.OriginTimeUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture);
+            Origin.Text = string.Format(CultureInfo.InvariantCulture, Strings.JapanDetected, info.OriginTimeUtc.ToLocalTime());
             ToolTip.SetTip(this, flashAreas);
             return;
         }
 
         var depth = info.Depth.Replace(" km", "km", StringComparison.OrdinalIgnoreCase);
-        SetDetails(jp, info.Location, info.OriginTimeUtc, info.Magnitude == "不明" ? "M—" : $"M{info.Magnitude}",
-            jp && depth == "待定" ? "不明" : depth, jp ? info.AdditionalInformation : null,
+        SetDetails(jp, info.Location, info.OriginTimeUtc, string.Format(Strings.MagnitudeFormat, info.Magnitude == Strings.UnknownValue ? "—" : info.Magnitude),
+            jp && depth == Strings.PendingValue ? Strings.UnknownValue : depth, jp ? info.AdditionalInformation : null,
             info.Latitude, info.Longitude);
     }
 
@@ -135,10 +135,10 @@ public partial class EarthquakeCard : UserControl
         ReportNumber.Text = report;
         SourceName.Text = source switch
         {
-            EarthquakeSource.Jma => settings.ShowJmaSource ? "JMA" : "",
-            EarthquakeSource.Cenc => settings.ShowCencSource ? "CENC" : "",
-            EarthquakeSource.Simulation => "模拟",
-            _ => "Unknown"
+            EarthquakeSource.Jma => settings.ShowJmaSource ? Strings.JmaSource : "",
+            EarthquakeSource.Cenc => settings.ShowCencSource ? Strings.CencSource : "",
+            EarthquakeSource.Simulation => Strings.SimulationBadge,
+            _ => Strings.UnknownSource
         };
         SourceBadge.IsVisible = !string.IsNullOrEmpty(SourceName.Text);
     }
@@ -195,9 +195,9 @@ public partial class EarthquakeCard : UserControl
         SourceDetails.IsVisible = true;
         Note.Text = note;
         Note.IsVisible = !string.IsNullOrWhiteSpace(note);
-        Origin.Text = origin.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture);
+        Origin.Text = origin.ToLocalTime().ToString(Strings.OriginTimeFormat, CultureInfo.InvariantCulture);
         Magnitude.Text = magnitude;
-        Depth.Text = $"{(jp ? "深さ" : "深度")} {depth}";
+        Depth.Text = string.Format(jp ? Strings.JapanDepth : Strings.DepthLabel, depth);
         var details = $"{location}   {latitude:F3}°, {longitude:F3}°";
         ToolTip.SetTip(this, Note.IsVisible ? $"{details}\n{note}" : details);
     }

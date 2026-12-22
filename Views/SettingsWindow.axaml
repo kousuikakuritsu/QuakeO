@@ -1,7 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:QuakeO.Localization"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="QuakeO.Views.SettingsWindow"
-        Title="QuakeO 设置" Width="900" Height="680" MinWidth="730" MinHeight="480"
+        Title="{x:Static loc:Strings.SettingsTitle}" Width="900" Height="680" MinWidth="730" MinHeight="480"
         WindowStartupLocation="CenterOwner" Background="#0D1824" Foreground="#EFF6FF">
   <Window.Styles>
     <Style Selector="TextBlock.muted">
@@ -25,8 +26,8 @@
       <Grid RowDefinitions="Auto,Auto,*">
         <Image x:Name="SettingsBanner" Source="avares://QuakeO/QuakeO_banner.png"
                Height="74" Margin="0,3,0,17" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"
-               AutomationProperties.Name="QuakeO 设置" />
-        <TextBox Grid.Row="1" x:Name="Search" PlaceholderText="搜索设置或配置键" Margin="0,0,0,14" />
+               AutomationProperties.Name="{x:Static loc:Strings.SettingsTitle}" />
+        <TextBox Grid.Row="1" x:Name="Search" PlaceholderText="{x:Static loc:Strings.SettingsSearch}" Margin="0,0,0,14" />
         <ListBox Grid.Row="2" x:Name="Categories" Background="Transparent">
           <ListBox.ItemsPanel>
             <ItemsPanelTemplate>
@@ -44,12 +45,12 @@
                 BorderBrush="#866039" BorderThickness="1" CornerRadius="7" Padding="12,9">
           <StackPanel Spacing="8">
             <TextBlock Foreground="#FFCF87" TextWrapping="Wrap" FontSize="13"
-                       Text="请谨慎修改高级设置。错误的参数可能导致漏报、接收过期预警、估算偏差或县界错位。建议先备份当前配置文件。" />
-            <Button x:Name="ConfirmRisk" Content="我已了解风险，启用高级设置" Background="#FFCB72"
+                       Text="{x:Static loc:Strings.AdvancedWarning}" />
+            <Button x:Name="ConfirmRisk" Content="{x:Static loc:Strings.ConfirmRisk}" Background="#FFCB72"
                     Foreground="#172331" FontWeight="SemiBold" Padding="14,7" />
           </StackPanel>
         </Border>
-        <Button x:Name="PickLocation" IsVisible="False" Content="从地图选择所在地" Padding="14,8"
+        <Button x:Name="PickLocation" IsVisible="False" Content="{x:Static loc:Strings.PickLocation}" Padding="14,8"
                 Margin="0,6,0,0" Background="#74DDE4" Foreground="#102534" FontWeight="SemiBold" />
       </StackPanel>
       <ScrollViewer Grid.Row="1" x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
@@ -65,7 +66,7 @@
         </StackPanel>
         <Button Grid.Column="1" x:Name="Restart" IsVisible="False" Background="#FFCB72"
                 Foreground="#172331" FontWeight="SemiBold" Padding="17,9" VerticalAlignment="Center" />
-        <Button Grid.Column="2" x:Name="Done" Content="完成" Padding="22,9" VerticalAlignment="Center" />
+        <Button Grid.Column="2" x:Name="Done" Content="{x:Static loc:Strings.Done}" Padding="22,9" VerticalAlignment="Center" />
       </Grid>
     </Border>
   </Grid>

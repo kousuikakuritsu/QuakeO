@@ -108,7 +108,7 @@ public sealed class IntensityRegionLayer
 
         var max = _mergedBands.Max();
         var names = _regions.Where((_, i) => _mergedBands[i] == max).Select(r => r.Name).ToArray();
-        var areas = names.Length <= 2 ? string.Join("・", names) : $"{names[0]}ほか{names.Length - 1}地域";
+        var areas = names.Length <= 2 ? string.Join(Strings.RegionSeparator, names) : string.Format(Strings.OtherRegions, names[0], names.Length - 1);
         var aspect = viewport.Width > 0 && viewport.Height > 0 ? viewport.Height / viewport.Width : 9d / 16;
         var zoom = Math.Min(90, WorldWidth * Math.Min(0.55 / Math.Max(1, bounds.Width),
             0.58 * aspect / Math.Max(1, bounds.Height)));
@@ -242,7 +242,7 @@ public sealed class IntensityRegionLayer
             (_mergedBands, _nextBands) = (_nextBands, _mergedBands);
         }
         if (observations is not null)
-            ForecastSummary = $"日本实测震度：{_mergedBands.Count(b => b > 0)} 区";
+            ForecastSummary = string.Format(Strings.ObservedJapan, _mergedBands.Count(b => b > 0));
         else if (changed || hadEvents != (next.Length > 0) || _showingObservations)
             ForecastSummary = next.Length == 0 ? GetLoadedSummary() : BuildSummary();
         _showingObservations = observations is not null;
@@ -268,16 +268,16 @@ public sealed class IntensityRegionLayer
             maximumBand = Math.Max(maximumBand, band);
         }
         var peak = maximumBand == 0 && _scale == IntensityRegionScale.ChinaMacroseismic
-            ? "未达显示阈值"
-            : $"最高 {GetBandLabel(maximumBand, _scale)}";
+            ? Strings.BelowThreshold
+            : string.Format(Strings.PeakBand, GetBandLabel(maximumBand, _scale));
         if (_scale == IntensityRegionScale.TaiwanCwa && maximumBand > 0)
         {
             var names = _regions.Where((_, i) => _mergedBands[i] == maximumBand).Select(r => r.Name).ToArray();
             peak += names.Length <= 3
                 ? $"（{string.Join("、", names)}）"
-                : $"（{names[0]}等 {names.Length} 个县市）";
+                : string.Format(Strings.OtherCounties, names[0], names.Length);
         }
-        return $"{GetForecastLabel(_scale)}：{count}/{_regions.Length} 区，{peak}";
+        return string.Format(Strings.ForecastSummary, GetForecastLabel(_scale), count, _regions.Length, peak);
     }
 
     private RenderBand[] GroupPolygons(IEnumerable<PolygonForecast> forecasts)
@@ -830,9 +830,9 @@ public sealed class IntensityRegionLayer
     private static string GetForecastLabel(IntensityRegionScale scale)
         => scale switch
         {
-            IntensityRegionScale.JapanShindo => "日本预计震度",
-            IntensityRegionScale.ChinaMacroseismic => "县级预计烈度",
-            IntensityRegionScale.TaiwanCwa => "台湾预计震度",
+            IntensityRegionScale.JapanShindo => Strings.JapanForecast,
+            IntensityRegionScale.ChinaMacroseismic => Strings.ChinaForecast,
+            IntensityRegionScale.TaiwanCwa => Strings.TaiwanForecast,
             _ => throw new ArgumentOutOfRangeException(nameof(scale))
         };
 
@@ -845,16 +845,16 @@ public sealed class IntensityRegionLayer
                 2 => "2",
                 3 => "3",
                 4 => "4",
-                5 => "5弱",
-                6 => "5强",
-                7 => "6弱",
-                8 => "6强",
+                5 => Strings.Shindo5Weak,
+                6 => Strings.Shindo5Strong,
+                7 => Strings.Shindo6Weak,
+                8 => Strings.Shindo6Strong,
                 9 => "7",
                 _ => "0"
             };
 
     private string GetLoadedSummary()
-        => $"{GetForecastLabel(_scale)}：已加载 {_regions.Length} 个区划";
+        => string.Format(Strings.RegionsLoaded, GetForecastLabel(_scale), _regions.Length);
 
     private sealed record ProjectedRegion(
         string Code,
