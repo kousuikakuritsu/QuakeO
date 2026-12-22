@@ -22,12 +22,17 @@ internal static class SettingsChecks
         {
             File.WriteAllText(path, AppSettings.DefaultToml + "\n[custom]\nextra = 42 # keep\n");
             CheckConfigurationIsolation(folder);
+            CheckLoginCommand(folder.FullName);
             var store = new SettingsStore(AppSettings.Load(folder.FullName));
             var fields = Setting.All.ToDictionary(f => f.Id);
             var template = AppSettings.ReadTable(AppSettings.DefaultToml);
+            string[] fileOnly = ["map.geojson_directory", "map.tile_cache_directory", "map.intensity_regions_geojson",
+                "map.china_counties_topojson", "map.taiwan_regions_geojson"];
+            if (fileOnly.Any(fields.ContainsKey))
+                throw new InvalidDataException("Map paths should not appear in the settings editor.");
             foreach (var (section, value) in template)
                 foreach (var key in ((TomlTable)value).Keys)
-                    if (!fields.ContainsKey(section + "." + key))
+                    if (!fields.ContainsKey(section + "." + key) && !fileOnly.Contains(section + "." + key))
                         throw new InvalidDataException($"Missing field {section}.{key}");
             foreach (var field in Setting.All)
             {
@@ -136,6 +141,38 @@ internal static class SettingsChecks
         }
     }
 
+    private static void CheckLoginCommand(string directory)
+    {
+        if (LoginStartup.Command(@"C:\Program Files\QuakeO.exe", null, false) !=
+            "\"C:\\Program Files\\QuakeO.exe\" --autostart")
+            throw new InvalidDataException("Incorrect Windows login command.");
+        var command = LoginStartup.Command("/usr/bin/dotnet", "/my files/100%/$user/QuakeO.dll", true);
+        if (command != "\"/usr/bin/dotnet\" \"/my files/100%%/\\\\$user/QuakeO.dll\" --autostart")
+            throw new InvalidDataException($"Incorrect desktop command {command}");
+        var folder = Path.Combine(directory, "autostart");
+        var path = Path.Combine(folder, "QuakeO.desktop");
+        try
+        {
+            LoginStartup.SetDesktopEntry(directory, command, false);
+            if (Directory.Exists(folder))
+                throw new InvalidDataException("Disabled startup created a directory.");
+            LoginStartup.SetDesktopEntry(directory, command, true);
+            LoginStartup.SetDesktopEntry(directory, command, true);
+            LoginStartup.SetDesktopEntry(directory, "other", false);
+            if (!File.ReadAllLines(path).Contains("Exec=" + command))
+                throw new InvalidDataException("Missing desktop command.");
+            LoginStartup.SetDesktopEntry(directory, command, false);
+            if (File.Exists(path))
+                throw new InvalidDataException("Desktop entry remained after disabling.");
+        }
+        finally
+        {
+            File.Delete(path);
+            if (Directory.Exists(folder))
+                Directory.Delete(folder);
+        }
+    }
+
     private static async Task CheckSoundFilter(string directory)
     {
         // Missing files in this empty directory expose exactly which WAVs reach playback.
@@ -187,7 +224,34 @@ internal static class SettingsChecks
                 throw new InvalidDataException($"Missing embedded font {name}");
         }
         var main = new MainWindow(AppSettings.Load(directory));
-        var dialog = main.CreateSettingsWindow();
+        var firstRun = main.FindControl<Border>("SettingsHint")!;
+        try
+        {
+            main.ShowSettingsHintOnce(directory);
+            if (!firstRun.IsVisible || firstRun.IsHitTestVisible)
+                throw new InvalidDataException("Missing or blocking first-run hint.");
+            firstRun.Measure(new Size(640, 360));
+            firstRun.Arrange(new Rect(firstRun.DesiredSize));
+            using var hintPreview = new RenderTargetBitmap(PixelSize.FromSize(firstRun.Bounds.Size, 1));
+            hintPreview.Render(firstRun);
+            hintPreview.Save(Path.Combine(AppContext.BaseDirectory, "first-run.png"), PngBitmapEncoderOptions.Default);
+            firstRun.IsVisible = false;
+            main.ShowSettingsHintOnce(directory);
+            if (firstRun.IsVisible)
+                throw new InvalidDataException("First-run hint appeared twice.");
+        }
+        finally
+        {
+            File.Delete(Path.Combine(directory, "settings-hint-shown"));
+        }
+        var registrations = new List<bool>();
+        var reject = true;
+        var dialog = main.CreateSettingsWindow(value =>
+        {
+            if (reject)
+                throw new UnauthorizedAccessException("拒绝自启测试");
+            registrations.Add(value);
+        });
         dialog.ApplyTemplate();
         dialog.Presenter?.UpdateChild();
         var root = (Control)dialog.Content!;
@@ -229,6 +293,45 @@ internal static class SettingsChecks
             }
         }
         categories.SelectedIndex = 0;
+        if (dialog.FindControl<Image>("SettingsBanner")?.Source is null)
+            throw new InvalidDataException("Settings banner was not loaded.");
+        var scale = Editor<TextBox>("display.history_latest_scale");
+        scale.Text = "1.5";
+        WaitForSave();
+        var history = main.FindControl<EarthquakeHistory>("History")!;
+        history.Measure(new Size(700, 800));
+        if (restart.IsVisible || history.DesiredSize.Width != 594 || AppSettings.Load(directory).HistoryLatestScale != 1.5)
+            throw new InvalidDataException("Latest scale did not reload. " + status.Text);
+        scale.Text = "1.2";
+        WaitForSave();
+        var autoStart = Editor<ToggleSwitch>("app.auto_start");
+        var minimize = Editor<ToggleSwitch>("app.minimize_on_auto_start");
+        if (autoStart.IsChecked != false || minimize.IsChecked != false)
+            throw new InvalidDataException("Startup toggles should default to off.");
+        autoStart.IsChecked = true;
+        if (autoStart.IsChecked != false || AppSettings.Load(directory).AutoStart ||
+            status.Text?.Contains("拒绝自启测试") != true)
+            throw new InvalidDataException("Registration failed without reverting the editor and file.");
+        reject = false;
+        autoStart.IsChecked = true;
+        main.ConfigureLaunch(true);
+        if (main.WindowState != WindowState.FullScreen)
+            throw new InvalidDataException("Login launch unexpectedly minimized.");
+        minimize.IsChecked = true;
+        main.ConfigureLaunch(false);
+        if (main.WindowState != WindowState.FullScreen || restart.IsVisible ||
+            AppSettings.Load(directory) is not { AutoStart: true, MinimizeOnAutoStart: true })
+            throw new InvalidDataException("Manual launch or startup option persistence failed.");
+        main.ConfigureLaunch(true);
+        if (main.WindowState != WindowState.Minimized || main.ShowActivated)
+            throw new InvalidDataException("Login launch did not minimize.");
+        main.WindowState = WindowState.Normal;
+        if (main.WindowState != WindowState.FullScreen || !main.ShowActivated)
+            throw new InvalidDataException("Login restore lost fullscreen.");
+        autoStart.IsChecked = false;
+        minimize.IsChecked = false;
+        if (!registrations.SequenceEqual([true, false]) || AppSettings.Load(directory).AutoStart)
+            throw new InvalidDataException("Wrong startup registrations.");
         Editor<ToggleSwitch>("display.show_fps").IsChecked = true;
         if (!main.FindControl<TextBlock>("FpsText")!.IsVisible || !AppSettings.Load(directory).ShowFps)
             throw new InvalidDataException("FPS did not reload. " + status.Text);

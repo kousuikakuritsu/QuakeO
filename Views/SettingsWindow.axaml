@@ -14,7 +14,7 @@
       <Setter Property="Background" Value="#0D1824" />
     </Style>
     <Style Selector="ListBoxItem">
-      <Setter Property="Padding" Value="15,10" />
+      <Setter Property="Padding" Value="15,8" />
       <Setter Property="Margin" Value="0,2" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="FontSize" Value="15" />
@@ -23,10 +23,9 @@
   <Grid ColumnDefinitions="206,*" RowDefinitions="*,Auto" Background="#0D1824">
     <Border Background="#132233" BorderBrush="#26394A" BorderThickness="0,0,1,0" Padding="14,22,14,12">
       <Grid RowDefinitions="Auto,Auto,*">
-        <StackPanel Margin="10,0,0,20" Spacing="3">
-          <TextBlock Text="QuakeO" FontSize="14" Foreground="#75D9E9" FontWeight="SemiBold" />
-          <TextBlock Text="设置" FontSize="26" FontWeight="Bold" />
-        </StackPanel>
+        <Image x:Name="SettingsBanner" Source="avares://QuakeO/QuakeO_banner.png"
+               Height="74" Margin="0,3,0,17" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"
+               AutomationProperties.Name="QuakeO 设置" />
         <TextBox Grid.Row="1" x:Name="Search" PlaceholderText="搜索设置或配置键" Margin="0,0,0,14" />
         <ListBox Grid.Row="2" x:Name="Categories" Background="Transparent">
           <ListBox.ItemsPanel>
@@ -45,7 +44,7 @@
                 BorderBrush="#866039" BorderThickness="1" CornerRadius="7" Padding="12,9">
           <StackPanel Spacing="8">
             <TextBlock Foreground="#FFCF87" TextWrapping="Wrap" FontSize="13"
-                       Text="请谨慎修改高级设置。错误的参数可能导致漏报、接收过期预警、估算偏差或地图加载失败。建议先备份当前配置文件。" />
+                       Text="请谨慎修改高级设置。错误的参数可能导致漏报、接收过期预警、估算偏差或县界错位。建议先备份当前配置文件。" />
             <Button x:Name="ConfirmRisk" Content="我已了解风险，启用高级设置" Background="#FFCB72"
                     Foreground="#172331" FontWeight="SemiBold" Padding="14,7" />
           </StackPanel>

@@ -146,8 +146,7 @@ public partial class SettingsWindow : Window
 
     private Border CreateRow(Setting field)
     {
-        var wide = field.Section == "map" && field.Default is string ||
-                   field.Key is "websocket_url" or "title";
+        var wide = field.Key is "websocket_url" or "title";
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
@@ -201,7 +200,20 @@ public partial class SettingsWindow : Window
                 OffContent = "关闭",
                 MinWidth = 92
             };
-            toggle.IsCheckedChanged += (_, _) => Save(field, (toggle.IsChecked == true).ToString());
+            toggle.IsCheckedChanged += (_, _) =>
+            {
+                var value = (toggle.IsChecked == true).ToString();
+                if (_store.Get(field) == value)
+                    return;
+                Save(field, value);
+                if (_errors.Remove(field, out var error))
+                {
+                    toggle.IsChecked = bool.Parse(_store.Get(field));
+                    _rows[field].BorderBrush = null;
+                    UpdateFooter();
+                    ShowError($"{field.Label} · {error}");
+                }
+            };
             return toggle;
         }
         if (field.IsShindo || field.Id == "kyoshin_monitor.style")

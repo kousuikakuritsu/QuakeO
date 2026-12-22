@@ -9,6 +9,23 @@
         <AvaloniaNameGeneratorIsEnabled>true</AvaloniaNameGeneratorIsEnabled>
     </PropertyGroup>
 
+    <PropertyGroup Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' != ''">
+        <PublishSingleFile>true</PublishSingleFile>
+        <SelfContained>true</SelfContained>
+        <!-- The map loaders and audio players need real files in AppContext.BaseDirectory. -->
+        <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+        <DebugType>embedded</DebugType>
+        <DefineConstants>$(DefineConstants);QUAKEO_BUNDLE</DefineConstants>
+    </PropertyGroup>
+
+    <!-- SkiaSharp and HarfBuzz ship standalone Windows debug symbols. -->
+    <Target Name="ExcludePublishSymbols" AfterTargets="ComputeResolvedFilesToPublishList"
+            Condition="'$(PublishSingleFile)' == 'true'">
+        <ItemGroup>
+            <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+        </ItemGroup>
+    </Target>
+
     <ItemGroup>
         <PackageReference Include="Avalonia" Version="12.2.2" />
         <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
@@ -33,6 +50,7 @@
 
     <ItemGroup>
         <AvaloniaResource Include="QuakeO.png" />
+        <AvaloniaResource Include="QuakeO_banner.png" />
         <AvaloniaResource Include="Fonts/*.ttf" />
         <AvaloniaResource Include="Fonts/*.otf" />
         <None Update="Fonts/*-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

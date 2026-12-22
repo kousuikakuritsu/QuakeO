@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using QuakeO.Configuration;
+using QuakeO.Services;
 
 namespace QuakeO.Views;
 
@@ -8,8 +10,32 @@ public partial class MainWindow
 {
     private SettingsWindow? _settingsWindow;
 
+    internal void ShowSettingsHintOnce(string stateDirectory)
+    {
+        var marker = Path.Combine(stateDirectory, "settings-hint-shown");
+        if (File.Exists(marker))
+            return;
+        try
+        {
+            Directory.CreateDirectory(stateDirectory);
+            using var file = File.Open(marker, FileMode.CreateNew, FileAccess.Write);
+        }
+        catch (IOException) when (File.Exists(marker))
+        {
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A read-only profile must not prevent the window or alert feeds from starting.
+            Debug.WriteLine(ex);
+        }
+        SettingsHint.IsVisible = true;
+        DispatcherTimer.RunOnce(() => SettingsHint.IsVisible = false, TimeSpan.FromSeconds(8));
+    }
+
     private void OpenSettings()
     {
+        SettingsHint.IsVisible = false;
         if (_settingsWindow is { } open)
         {
             if (open.WindowState == WindowState.Minimized)
@@ -23,15 +49,17 @@ public partial class MainWindow
         dialog.Show(this);
     }
 
-    internal SettingsWindow CreateSettingsWindow()
+    internal SettingsWindow CreateSettingsWindow(Action<bool>? setAutoStart = null)
     {
         var dialog = new SettingsWindow { Icon = Icon };
         dialog.LocationPickRequested += () => BeginMapPick(dialog);
         dialog.Closed += (_, _) => CancelMapPick(dialog);
         try
         {
-            var store = new SettingsStore(_settings);
+            var store = new SettingsStore(_settings, setAutoStart);
             dialog.Configure(store, ApplySettings, RestartApplication);
+            if (StartupError is not null)
+                dialog.ShowError(StartupError);
         }
         catch (Exception ex)
         {
@@ -52,7 +80,8 @@ public partial class MainWindow
         var host = Path.GetFileNameWithoutExtension(executable);
         var skip = host.Equals("dotnet", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
         foreach (var argument in Environment.GetCommandLineArgs().Skip(skip))
-            start.ArgumentList.Add(argument);
+            if (argument != LoginStartup.Argument)
+                start.ArgumentList.Add(argument);
         return start;
     }
 
@@ -84,6 +113,8 @@ public partial class MainWindow
             return;
         var old = _settings;
         _settings = settings;
+        if (field.Id == "app.auto_start")
+            StartupError = null;
         _audio.Muted = settings.MutedSounds;
         _map.ApplySettings(settings, field);
         if (field.Section == "wolfx")
@@ -136,6 +167,8 @@ public partial class MainWindow
 
         if (field.Section == "colors")
             LocalCard.RefreshColors(settings);
+        if (old.HistoryLatestScale != settings.HistoryLatestScale)
+            History.ApplySettings(settings, refreshContent: false);
         if (field.IsPalette)
         {
             IntensityLegend.Children.Clear();

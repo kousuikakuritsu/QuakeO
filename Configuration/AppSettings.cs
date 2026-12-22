@@ -15,6 +15,8 @@ public sealed class AppSettings
     internal string ConfigPath { get; private init; } = Path.Combine(AppContext.BaseDirectory, "config.toml");
     internal TomlTable? Source { get; private init; }
     public bool Fullscreen { get; private init; } = true;
+    public bool AutoStart { get; private init; }
+    public bool MinimizeOnAutoStart { get; private init; }
     internal IReadOnlySet<EarthquakeSound> MutedSounds { get; private init; } = new HashSet<EarthquakeSound>();
     internal LocationSettings? Location { get; private init; }
     public string GeoJsonDirectory { get; private init; } = "Data";
@@ -42,6 +44,8 @@ public sealed class AppSettings
     public bool ShowFps { get; private init; }
     public int TsunamiMaxRows { get; private init; } = 12;
     public double TsunamiPageSeconds { get; private init; } = 5;
+    internal const double DefaultHistoryLatestScale = 1.2;
+    public double HistoryLatestScale { get; private init; } = DefaultHistoryLatestScale;
     public int HistorySlideInMs { get; private init; } = 200;
     public int HistorySlideOutMs { get; private init; } = 200;
     public bool ShowJmaSource { get; private init; } = true;
@@ -95,6 +99,16 @@ public sealed class AppSettings
     public static AppSettings Load(string baseDirectory)
     {
         var path = Path.Combine(baseDirectory, "config.toml");
+#if QUAKEO_BUNDLE
+        // The extracted assets change directory on upgrades. Keep user settings beside the executable.
+        if (baseDirectory == AppContext.BaseDirectory && Environment.ProcessPath is { } executable)
+        {
+            var template = path;
+            path = Path.Combine(Path.GetDirectoryName(executable)!, "config.toml");
+            if (!File.Exists(path) && File.Exists(template))
+                File.Copy(template, path);
+        }
+#endif
 #if DEBUG
         var marker = Path.Combine(baseDirectory, "QuakeO.dev");
         if (File.Exists(marker))
@@ -196,6 +210,8 @@ public sealed class AppSettings
             ConfigPath = configPath,
             Source = root,
             Fullscreen = GetBool(app, "fullscreen", true),
+            AutoStart = GetBool(app, "auto_start", false),
+            MinimizeOnAutoStart = GetBool(app, "minimize_on_auto_start", false),
             MutedSounds = Enum.GetValues<EarthquakeSound>().Where(sound =>
                 !GetBool(sounds, Path.GetFileNameWithoutExtension(EarthquakeAudioService.GetFileName(sound)), true)).ToHashSet(),
             Location = LocationSettings.Parse(Section(root, "location")),
@@ -224,6 +240,7 @@ public sealed class AppSettings
             ShowFps = GetBool(display, "show_fps", false),
             TsunamiMaxRows = Math.Max(2, GetInteger(display, "tsunami_max_rows", 12) ?? 12),
             TsunamiPageSeconds = GetDuration(display, "tsunami_page_seconds", 5),
+            HistoryLatestScale = GetHistoryLatestScale(display),
             HistorySlideInMs = GetMilliseconds(display, "history_slide_in_ms", 200),
             HistorySlideOutMs = GetMilliseconds(display, "history_slide_out_ms", 200),
             ShowJmaSource = GetBool(display, "show_jma_source", true),
@@ -376,6 +393,14 @@ public sealed class AppSettings
         return double.IsFinite(seconds) ? Math.Clamp(seconds, 1, 300) : fallback;
     }
 
+    private static double GetHistoryLatestScale(TomlTable display)
+    {
+        if (!display.TryGetValue("history_latest_scale", out var value) || value is not (double or long))
+            return DefaultHistoryLatestScale;
+        var scale = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+        return double.IsFinite(scale) ? Math.Clamp(scale, 0.5, 3) : DefaultHistoryLatestScale;
+    }
+
     private static int GetMilliseconds(TomlTable table, string key, int fallback)
         => table.TryGetValue(key, out var value) && value is long ms and >= 0 and <= int.MaxValue
             ? (int)ms : fallback;
@@ -438,6 +463,9 @@ public sealed class AppSettings
     internal const string DefaultToml = """
         [app]
         fullscreen = true
+        # Start QuakeO at user login. Manual launches always open the window normally.
+        auto_start = false
+        minimize_on_auto_start = false
 
         [sounds]
         eew_new = true
@@ -462,6 +490,8 @@ public sealed class AppSettings
         tsunami_max_rows = 12
         # Seconds per page when the tsunami table spans multiple pages (1-300).
         tsunami_page_seconds = 5.0
+        # Scale of the newest earthquake relative to other history rows (0.5-3).
+        history_latest_scale = 1.2
         # Earthquake history slide durations in milliseconds. Set either to 0 for an instant change.
         history_slide_in_ms = 200
         history_slide_out_ms = 200

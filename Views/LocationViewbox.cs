@@ -8,7 +8,7 @@ namespace QuakeO.Views;
 
 public sealed class LocationViewbox : Viewbox
 {
-    private readonly TextBlock _label = new() { FontSize = 50, LineHeight = 56 };
+    private readonly TextBlock _label = new() { FontSize = 50 };
     private string _name = "";
     private Size? _fittedSize;
 
@@ -50,8 +50,9 @@ public sealed class LocationViewbox : Viewbox
         var line = layout.TextLines[0];
         var best = _name;
         var bestWidth = line.Width;
-        var scale = Math.Min(size.Width / line.Width, size.Height / _label.LineHeight);
-        if (scale >= size.Height / (2 * _label.LineHeight))
+        // Use the same natural line metrics as TextBlock, including the embedded CJK font's descent.
+        var scale = Math.Min(size.Width / line.Width, size.Height / line.Height);
+        if (scale >= size.Height / (2 * line.Height))
             return (best, Spacing());
 
         // Shape the name only once. Try balanced lines without splitting a grapheme.
@@ -63,7 +64,7 @@ public sealed class LocationViewbox : Viewbox
 
         for (var count = 2; count <= Math.Min(4, starts.Length); count++)
         {
-            var heightScale = size.Height / (count * _label.LineHeight);
+            var heightScale = size.Height / (count * line.Height);
             if (heightScale <= scale)
                 break;
             var parts = new string[count];

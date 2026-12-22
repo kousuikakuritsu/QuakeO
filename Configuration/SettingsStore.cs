@@ -1,6 +1,7 @@
 using Tomlyn;
 using Tomlyn.Model;
 using Tomlyn.Parsing;
+using QuakeO.Services;
 
 namespace QuakeO.Configuration;
 
@@ -8,13 +9,15 @@ internal sealed class SettingsStore
 {
     private readonly string _directory;
     private readonly TomlTable _startup;
+    private readonly Action<bool> _setAutoStart;
     private TomlTable _saved;
     private string _text;
     internal string FilePath { get; }
     internal HashSet<string> PendingRestart { get; } = [];
 
-    internal SettingsStore(AppSettings settings)
+    internal SettingsStore(AppSettings settings, Action<bool>? setAutoStart = null)
     {
+        _setAutoStart = setAutoStart ?? LoginStartup.SetEnabled;
         _directory = settings.BaseDirectory;
         FilePath = settings.ConfigPath;
         _text = File.ReadAllText(FilePath);
@@ -71,7 +74,20 @@ internal sealed class SettingsStore
             File.WriteAllText(temporary, text);
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(temporary, File.GetUnixFileMode(FilePath));
-            File.Move(temporary, FilePath, overwrite: true);
+            var changeStartup = parsed.Any(p => p.Field.Id == "app.auto_start" &&
+                !Equals(p.Field.Read(_saved), p.Value));
+            if (changeStartup)
+                _setAutoStart(settings.AutoStart);
+            try
+            {
+                File.Move(temporary, FilePath, overwrite: true);
+            }
+            catch
+            {
+                if (changeStartup)
+                    _setAutoStart(!settings.AutoStart);
+                throw;
+            }
         }
         finally
         {

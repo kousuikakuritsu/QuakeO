@@ -261,8 +261,9 @@ internal static class LocalAlertChecks
     {
         using var map = new MapCanvas(settings);
         using var idle = Render(map, 640, 360);
-        if (idle.GetPixel(320, 180) != new SKColor(22, 139, 255))
-            throw new InvalidDataException("Missing permanent location marker.");
+        // Sample both sides of the old white ring, excluding the antialiased outer edge.
+        if (Enumerable.Range(314, 12).Any(x => idle.GetPixel(x, 180) != new SKColor(22, 139, 255)))
+            throw new InvalidDataException("Location marker should be solid blue through the former white ring.");
         CheckCamera(map);
         var card = new LocalAlertCard();
         var host = new Window { Content = card };

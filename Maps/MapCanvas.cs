@@ -49,7 +49,6 @@ public sealed class MapCanvas : Control, IDisposable
         1);
     private static readonly SolidColorBrush LocationBlue = new(Color.Parse("#168BFF"));
     private static readonly Pen LocationHalo = new(new SolidColorBrush(Color.Parse("#BD071521")), 2);
-    private static readonly Pen LocationRing = new(Brushes.White, 2);
 
     private AppSettings _settings;
     internal TimeProvider EventClock { get; set; } = TimeProvider.System;
@@ -734,8 +733,7 @@ public sealed class MapCanvas : Control, IDisposable
         if (Site?.Location is { } location)
         {
             var point = WorldToScreen(location.Longitude, location.Latitude);
-            context.DrawEllipse(null, LocationHalo, point, 8, 8);
-            context.DrawEllipse(LocationBlue, LocationRing, point, 6, 6);
+            context.DrawEllipse(LocationBlue, LocationHalo, point, 8, 8);
         }
     }
 

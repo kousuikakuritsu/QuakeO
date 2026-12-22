@@ -19,7 +19,7 @@ public partial class EarthquakeCard : UserControl
 
     public EarthquakeCard() => InitializeComponent();
 
-    // History rows use the same peak glyphs, palette and location fitting at half scale.
+    // The history view scales this shared layout for both regular and enlarged rows.
     internal static EarthquakeCard CreateHistoryCard()
     {
         var card = new EarthquakeCard { Width = 792, Height = 210 };

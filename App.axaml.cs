@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using QuakeO.Configuration;
+using QuakeO.Services;
 using QuakeO.Views;
 
 namespace QuakeO;
@@ -16,7 +18,27 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var settings = AppSettings.Load(AppContext.BaseDirectory);
-            var window = new MainWindow(settings);
+            var autoStarted = desktop.Args?.Contains(LoginStartup.Argument) == true;
+            string? startupError = null;
+            try
+            {
+                // Also honor manual TOML edits and refresh the command if the application moved.
+                LoginStartup.SetEnabled(settings.AutoStart);
+            }
+            catch (Exception ex)
+            {
+                startupError = "无法同步开机自启设置 · " + ex.Message;
+            }
+            if (autoStarted && !settings.AutoStart)
+            {
+                // A stale login entry may launch us after the user disabled startup in TOML.
+                Dispatcher.UIThread.Post(() => desktop.Shutdown());
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+            var window = new MainWindow(settings) { StartupError = startupError };
+            window.ConfigureLaunch(autoStarted);
+            window.Activated += OnFirstActivation;
             desktop.MainWindow = window;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
 
@@ -25,6 +47,17 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void OnFirstActivation(object? sender, EventArgs e)
+    {
+        if (sender is not MainWindow window || window.WindowState == WindowState.Minimized)
+            return;
+        window.Activated -= OnFirstActivation;
+        var data = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolderOption.DoNotVerify);
+        if (!string.IsNullOrEmpty(data))
+            window.ShowSettingsHintOnce(Path.Combine(data, "QuakeO"));
     }
 
     internal void RegisterTray(MainWindow window)

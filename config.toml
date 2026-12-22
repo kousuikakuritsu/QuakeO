@@ -1,5 +1,8 @@
 [app]
 fullscreen = false
+# Start QuakeO at user login. Manual launches always open the window normally.
+auto_start = false
+minimize_on_auto_start = false
 
 [sounds]
 eew_new = true
@@ -24,6 +27,8 @@ show_fps = false
 tsunami_max_rows = 12
 # Seconds per page when the tsunami table spans multiple pages (1-300).
 tsunami_page_seconds = 5.0
+# Scale of the newest earthquake relative to other history rows (0.5-3).
+history_latest_scale = 1.2
 # Earthquake history slide durations in milliseconds. Set either to 0 for an instant change.
 history_slide_in_ms = 200
 history_slide_out_ms = 200

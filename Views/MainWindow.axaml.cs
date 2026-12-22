@@ -86,6 +86,7 @@ public partial class MainWindow : Window
             }));
         _audio.Muted = settings.MutedSounds;
         InitializeComponent();
+        History.ApplySettings(settings);
         History.Selected += information =>
         {
             if (!_closed && _earthquakes.Count == 0)
@@ -164,6 +165,28 @@ public partial class MainWindow : Window
     }
 
     private bool _exiting;
+
+    internal string? StartupError { get; set; }
+
+    internal void ConfigureLaunch(bool autoStarted)
+    {
+        if (!autoStarted || !_settings.AutoStart || !_settings.MinimizeOnAutoStart)
+            return;
+        // Minimize before Show so Opened still starts the feeds without taking focus.
+        ShowActivated = false;
+        WindowState = WindowState.Minimized;
+        PropertyChanged += OnFirstRestore;
+    }
+
+    private void OnFirstRestore(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != WindowStateProperty || WindowState == WindowState.Minimized)
+            return;
+        PropertyChanged -= OnFirstRestore;
+        ShowActivated = true;
+        if (_settings.Fullscreen)
+            WindowState = WindowState.FullScreen;
+    }
 
     internal void EnableTray(TrayIcon tray)
     {

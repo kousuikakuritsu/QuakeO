@@ -32,7 +32,7 @@ internal static class HistoryChecks
 
     public static void Run()
     {
-        AppBuilder.Configure<QuakeO.App>().UsePlatformDetect().SetupWithoutStarting();
+        QuakeO.Program.BuildAvaloniaApp().SetupWithoutStarting();
         var settings = new AppSettings();
         var window = new MainWindow(settings);
         var history = window.FindControl<EarthquakeHistory>("History")!;
@@ -89,7 +89,7 @@ internal static class HistoryChecks
              "No2":{"EventID":"2","time":"2020-12-20 03:00:00","latitude":36,"longitude":110,
               "location":"新疆克孜勒苏州阿图什市","magnitude":"3.9","depth":"12"}}
             """);
-        if (history.RenderTransform!.Value.M31 != 396 || history.IsHitTestVisible)
+        if (history.RenderTransform!.Value.M31 != history.Bounds.Width || history.IsHitTestVisible)
             throw new InvalidDataException("Empty history did not start offscreen.");
         client.ProcessEarthquakeInformation(japan.RootElement, false);
         Layout();
@@ -100,6 +100,7 @@ internal static class HistoryChecks
             history.Entries[0].EventId != "JMA:INFO:1" || history.Entries[1].EventId != "CENC:INFO:1")
             throw new InvalidDataException("Wrong snapshot count, sound/focus or time zone ordering.");
         var first = history.Entries[0];
+        CheckLocationLayout(settings, first, history.Entries[1]);
         var delayed = new EarthquakeHistory();
         delayed.Record(settings, [first]);
         if (delayed.IsHitTestVisible)
@@ -121,12 +122,34 @@ internal static class HistoryChecks
         Layout();
         if (history.Bounds.Height != 768 || history.Children.Count is < 7 or > 10)
             throw new InvalidDataException("Incorrect history viewport or row virtualization.");
-        using var preview = new RenderTargetBitmap(new PixelSize(396, 768));
+        var newest = history.Children[0].Bounds;
+        var second = history.Children[1].Bounds;
+        if (Math.Abs(newest.Width - 475.2) > 1 || second.Width != 396 || newest.Right != second.Right ||
+            Math.Abs(newest.Height - second.Height * 1.2) > 1 || Math.Abs(second.Top - 127.2) > 1)
+            throw new InvalidDataException($"Incorrect latest event size or alignment: {newest}, {second}");
+        using var preview = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(history.Bounds.Width), 768));
         preview.Render(history);
         preview.Save(Path.Combine(AppContext.BaseDirectory, "history.png"), PngBitmapEncoderOptions.Default);
         Wheel(history.Children[0], -1);
-        if (history.ScrollOffset != 106)
+        Layout();
+        if (Math.Abs(history.ScrollOffset - 127.2) > 0.01 || history.Children[1].Bounds.Top != 0 || history.Children[1].Bounds.Width != 396)
             throw new InvalidDataException("Wheel did not move one row.");
+        foreach (var (input, expected) in new[] { ("1", 1.0), ("1.5", 1.5), ("0.5", 0.5), ("nan", 1.2) })
+        {
+            var table = AppSettings.ReadTable($"[display]\nhistory_latest_scale = {input}");
+            var resized = AppSettings.FromTable(settings.BaseDirectory, table, settings.ConfigPath);
+            history.ApplySettings(resized, refreshContent: false);
+            Layout();
+            if (resized.HistoryLatestScale != expected || history.Children[1].Bounds.Top != 0 ||
+                Math.Abs(history.ScrollOffset - 106 * expected) > 0.01)
+                throw new InvalidDataException($"Scale {input} changed the reading position.");
+            Wheel(history, 1);
+            Layout();
+            if (Math.Abs(history.Children[0].Bounds.Width - 396 * expected) > 1 ||
+                history.Children[0].Bounds.Right != history.Children[1].Bounds.Right)
+                throw new InvalidDataException($"Scale {input} did not resize the newest row.");
+            Wheel(history, -1);
+        }
         var map = window.FindControl<MapCanvas>("Map")!;
         var panel = window.FindControl<Viewbox>("EarthquakePanel")!;
         var status = window.FindControl<TextBlock>("ObservationStatus")!;
@@ -143,20 +166,27 @@ internal static class HistoryChecks
         if (!map.ShowingInformationEstimate || map.ShowObservations(history.Entries[2], history.Entries[2].Observations!))
             throw new InvalidDataException("Late JMA results replaced the selected CENC estimate.");
         Tap(detail);
-        if (panel.IsVisible || map.ShowingInformationEstimate || status.IsVisible || history.ScrollOffset != 106)
+        if (panel.IsVisible || map.ShowingInformationEstimate || status.IsVisible || Math.Abs(history.ScrollOffset - 127.2) > 0.01)
             throw new InvalidDataException("Dismissal left the estimate visible or moved history.");
         history.Record(settings, [first with { EventId = "later", OriginTimeUtc = first.OriginTimeUtc.AddMinutes(1) }]);
         history.Record(settings, [first with { Magnitude = "4.8" }]);
-        if (history.ScrollOffset != 212 || history.Entries.Count != 101 || history.Entries[1].Magnitude != "4.8")
+        if (Math.Abs(history.ScrollOffset - 233.2) > 0.01 || history.Entries.Count != 101 || history.Entries[1].Magnitude != "4.8")
             throw new InvalidDataException("Lost reading position or duplicated a revision.");
-        Wheel(history, 20);
-        if (history.ScrollOffset != 0)
+        Wheel(history, -200);
+        Layout();
+        var visible = history.Children.Where(c => c.IsVisible).ToArray();
+        if (visible.Any(c => c.Bounds.Width != 396) || visible.Max(c => c.Bounds.Bottom) != 767)
+            throw new InvalidDataException("Recycled rows retained the latest size or clipped the last entry.");
+        Wheel(history, 200);
+        Layout();
+        if (history.ScrollOffset != 0 || history.Children[0].Bounds.Width != newest.Width ||
+            history.Children[0].Tag is not EarthquakeInformation { EventId: "later" })
             throw new InvalidDataException("Scroll past top.");
         history.SetAlertActive(true, settings);
         history.SetAlertActive(true, settings);
         if (history.IsHitTestVisible)
             throw new InvalidDataException("Hidden history intercepted the map.");
-        CheckAnimation(history, 396);
+        CheckAnimation(history, history.Bounds.Width);
         history.SetAlertActive(false, settings);
         CheckAnimation(history, 0);
         CheckSlideSettings(history);
@@ -214,7 +244,7 @@ internal static class HistoryChecks
             var slide = Load(150, 600);
             double Position() => history.RenderTransform!.Value.M31;
             history.SetAlertActive(true, instant);
-            if (Position() != 396)
+            if (Position() != history.Bounds.Width)
                 throw new InvalidDataException("Zero-duration exit did not finish immediately.");
             history.SetAlertActive(false, instant);
             if (Position() != 0)
@@ -225,7 +255,7 @@ internal static class HistoryChecks
             Dispatcher.UIThread.PushFrame(frame);
             var before = Position();
             history.SetAlertActive(false, slide);
-            if (before is <= 0 or >= 100 || Math.Abs(Position() - before) > 2)
+            if (before <= 0 || before >= history.Bounds.Width / 4 || Math.Abs(Position() - before) > 2)
                 throw new InvalidDataException($"Unexpected eased exit or reversal: {before} -> {Position()}.");
             CheckAnimation(history, 0);
             var instantEntry = Load(0, 600);
@@ -235,7 +265,7 @@ internal static class HistoryChecks
                 throw new InvalidDataException("Instant entry failed to cancel the running exit.");
             var instantExit = Load(150, 0);
             history.SetAlertActive(true, instantExit);
-            if (Position() != 396)
+            if (Position() != history.Bounds.Width)
                 throw new InvalidDataException("Instant exit failed.");
             history.SetAlertActive(false, instantExit);
             CheckAnimation(history, 0);
@@ -247,7 +277,46 @@ internal static class HistoryChecks
         }
     }
 
-    private static void CheckAnimation(EarthquakeHistory history, int target)
+    private static void CheckLocationLayout(AppSettings settings, EarthquakeInformation japan, EarthquakeInformation china)
+    {
+        var card = new EarthquakeCard();
+        var row = EarthquakeCard.CreateHistoryCard();
+        var host = new Window { Content = new StackPanel { Children = { card, row } } };
+        void Check(EarthquakeCard view, string name, string file)
+        {
+            var size = new Size(view.Width, view.Height);
+            foreach (var child in view.GetVisualDescendants().OfType<Control>())
+                child.InvalidateMeasure();
+            view.InvalidateMeasure();
+            view.Measure(size);
+            view.Arrange(new Rect(size));
+            var box = view.FindControl<LocationViewbox>("Location")!;
+            var label = (TextBlock)box.Child!;
+            using var target = new RenderTargetBitmap(new PixelSize((int)size.Width, (int)size.Height));
+            target.Render(view);
+            target.Save(Path.Combine(AppContext.BaseDirectory, file + ".png"), PngBitmapEncoderOptions.Default);
+            var lines = label.TextLayout.TextLines;
+            if (label.Text?.Replace("\n", "") != name || label.Bounds.Height <= 0 ||
+                lines.Sum(line => line.Height) + lines[^1].OverhangAfter > label.Bounds.Height + 0.5)
+                throw new InvalidDataException($"Clipped or missing location in {file}: {name}");
+        }
+        card.ShowAlert(settings, japan.CreateIntensityEstimate()! with { IsWarning = true, Serial = 3, EstimatedMaximumIntensity = 5 }, null);
+        Check(card, japan.Location, "location-alert");
+        card.ShowInformation(settings, japan with { AdditionalInformation = "この地震による津波の心配はありません。" });
+        Check(card, japan.Location, "location-note");
+        card.ShowInformation(settings, china);
+        Check(card, china.Location, "location-info");
+        row.ShowHistory(settings, japan);
+        Check(row, japan.Location, "location-short");
+        row.ShowHistory(settings, china);
+        Check(row, china.Location, "location-long");
+        var longName = "新疆维吾尔自治区克孜勒苏柯尔克孜自治州阿图什市";
+        card.ShowInformation(settings, china with { Location = longName });
+        Check(card, longName, "location-multiline");
+        host.Close();
+    }
+
+    private static void CheckAnimation(EarthquakeHistory history, double target)
     {
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(35) };
@@ -261,7 +330,7 @@ internal static class HistoryChecks
         timer.Start();
         Dispatcher.UIThread.PushFrame(frame);
         timer.Stop();
-        if (samples[^1] != target || !samples.Any(x => x > 0 && x < 396))
+        if (samples[^1] != target || !samples.Any(x => x > 0 && x < history.Bounds.Width))
             throw new InvalidDataException($"History did not slide to {target}: {string.Join(", ", samples)}");
     }
 }

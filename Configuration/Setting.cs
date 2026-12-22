@@ -59,7 +59,7 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             if (Key == "websocket_url" && (!Uri.TryCreate(text, UriKind.Absolute, out var url) ||
                 url.Scheme is not ("ws" or "wss") || url.Host.Length == 0 || url.Fragment.Length > 0))
                 throw new FormatException("请输入完整的 ws:// 或 wss:// 地址");
-            if (text.Length == 0 && Key != "tile_cache_directory")
+            if (text.Length == 0)
                 throw new FormatException("此项不能为空");
             return Key == "title" ? input : text;
         }
@@ -93,7 +93,10 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
     [
         ("界面与显示", [
             new("app.fullscreen", "全屏显示"),
+            new("app.auto_start", "开机自启", "当前用户登录 Windows 或 Linux 桌面时自动启动 QuakeO"),
+            new("app.minimize_on_auto_start", "开机自启后最小化窗口", "仅在开机自启时生效，手动打开或重启时正常显示"),
             new("display.show_fps", "显示帧率", "在右上角显示 FPS"),
+            new("display.history_latest_scale", "最新地震信息显示倍数", "右侧信息栏中最新一条的大小，0.5 至 3，设为 1 时与其他条目等大", 0.5, 3),
             new("display.show_jma_source", "显示 JMA 来源标签"),
             new("display.show_cenc_source", "显示 CENC 来源标签"),
             new("display.history_slide_in_ms", "信息栏滑入时长", "毫秒，0 表示立即显示"),
@@ -203,11 +206,6 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("intensity.finite_source_distance_factor", "有限震源距离系数", "Mw 8.2 以上使用，0 – 1", 0, 1),
             new("intensity.china_intensity_bias", "中国烈度修正值", "影响本地提醒和县级估算，−4 至 4", -4, 4),
             new("intensity.china_minimum_intensity", "最低显示烈度", "中国县级图层，1 – 12。提高后将隐藏较弱区域。", 1, 12),
-            new("map.geojson_directory", "地图数据目录", "相对于程序目录或使用绝对路径", Restart: true),
-            new("map.tile_cache_directory", "瓦片缓存目录", "留空使用系统默认目录", Restart: true),
-            new("map.intensity_regions_geojson", "日本震度区划", "GeoJSON 文件", Restart: true),
-            new("map.china_counties_topojson", "中国县级区划", "TopoJSON 文件", Restart: true),
-            new("map.taiwan_regions_geojson", "台湾地区区划", "GeoJSON 文件", Restart: true),
             new("map.china_county_offset_latitude", "县界纬度偏移", "度，−5 至 5", -5, 5, true),
             new("map.china_county_offset_longitude", "县界经度偏移", "度，−5 至 5", -5, 5, true)
         ])
