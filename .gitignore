@@ -19,3 +19,4 @@ __pycache__/
 /config.local.toml
 /config.local.toml.*.tmp
 /.Voices/
+/Calibration/

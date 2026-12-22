@@ -18,11 +18,8 @@
 
 ## 验证
 
-在项目根目录运行以下命令。现有回归用例按默认文案校验，添加新语言后请同时核对新语言的界面布局。
+在项目根目录构建程序。添加新语言后，请启动程序检查设置页、地震信息栏和海啸面板的文案与布局。
 
 ```sh
-dotnet build Calibration/Replay/QuakeO.Replay.csproj -c Debug
-dotnet Calibration/Replay/bin/Debug/net11.0/QuakeO.Replay.dll settings
-dotnet Calibration/Replay/bin/Debug/net11.0/QuakeO.Replay.dll history
-dotnet Calibration/Replay/bin/Debug/net11.0/QuakeO.Replay.dll tsunami
+dotnet build QuakeO.csproj -c Debug
 ```
