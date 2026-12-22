@@ -1,5 +1,4 @@
 ![QuakeO_banner.png](QuakeO_banner.png)
-
 QuakeO是一个主要基于wolfx API制作的地震预警和地震信息可视化桌面应用，基于C#+Avalonia+SkiaSharp开发。
 提供Windows和Linux应用程序，推荐Windows 10和Ubuntu 22.04及以上64位系统使用。其他系统可自行测试兼容性。
 # 主要功能
@@ -11,7 +10,7 @@ QuakeO是一个主要基于wolfx API制作的地震预警和地震信息可视�
 - 本应用程序仅作为学习使用。
 - 本应用程序使用非官方数据源，可能出现错误。一切信息请以官方发布为准。
 - 本应用程序为永久免费的公益性项目，不接受任何形式的捐赠。任何以本应用程序为名义索取费用的行为均属诈骗。严禁将本应用用于商业场合。
-- 按下**F1**打开设置面板
+- 按下 **F1** 打开设置面板
 # 数据来源
 - 地震预警（CEA/JMA）、地震信息（CENC/JMA）、地震列表（CENC/JMA）、海啸信息（JMA）：[Wolfx Open API](https://wolfx.jp/zh/docs/open-api)（请注意参考接口文档）
 - 地震信息(JMA)：[日本气象厅](https://www.jma.go.jp/jma/index.html)
@@ -26,6 +25,11 @@ QuakeO是一个主要基于wolfx API制作的地震预警和地震信息可视�
 - [要石](https://github.com/Lipomoea/kanameishi)
 # 特别鸣谢
 - [Wolfx Project](https://wolfx.jp/)
+- [NHK](https://www.nhk.or.jp/)
+- [要石](https://github.com/Lipomoea/kanameishi)
+- [Lipomoea](https://github.com/Lipomoea)
+- [丿丶夜曦](https://space.bilibili.com/12982030)
+- [azzbm](https://space.bilibili.com/702013828)
 - 广大EEW爱好者
 # 版权声明
 本项目参考了以下项目的源代码。
