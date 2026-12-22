@@ -3,6 +3,7 @@
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
         <TargetFramework>net11.0</TargetFramework>
+        <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
@@ -50,6 +51,7 @@
 
     <ItemGroup>
         <AvaloniaResource Include="QuakeO.png" />
+        <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <AvaloniaResource Include="QuakeO_banner.png" />
         <Using Include="QuakeO.Localization" />
         <EmbeddedResource Update="Localization/Strings.resx">

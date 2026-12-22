@@ -35,4 +35,6 @@ QuakeO是一个主要基于wolfx API制作的地震预警和地震信息可视�
 - [EarthQuakeWarning](https://github.com/kengwang/EarthQuakeWarning)
 - [Zero-Quake](https://github.com/0Quake/Zero-Quake)
 # 开放源代码许可
-本项目基于[AGPL-3.0]()协议授权。
+QuakeO 的源代码采用 [GNU Affero 通用公共许可证第 3 版](LICENSE)（`AGPL-3.0-only`）授权。
+
+第三方代码、字体、地图数据等资源仍适用各自的许可条款。字体许可文件见 [Fonts](Fonts/)。

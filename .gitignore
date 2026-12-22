@@ -18,3 +18,4 @@ __pycache__/
 *.disabled
 /config.local.toml
 /config.local.toml.*.tmp
+/.Voices/
