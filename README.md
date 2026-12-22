@@ -25,6 +25,7 @@ QuakeO是一个主要基于wolfx API制作的地震预警和地震信息可视�
 - [要石](https://github.com/Lipomoea/kanameishi)
 # 特别鸣谢
 - [Wolfx Project](https://wolfx.jp/)
+- [NHK](https://www.nhk.or.jp/)
 - [要石](https://github.com/Lipomoea/kanameishi)
 - [Lipomoea](https://github.com/Lipomoea)
 - [丿丶夜曦](https://space.bilibili.com/12982030)
