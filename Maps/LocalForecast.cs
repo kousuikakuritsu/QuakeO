@@ -50,6 +50,6 @@ internal sealed class LocalSite(LocationSettings location, IntensityRegionLayer 
         var strong = band >= (china ? location.StrongIntensity : location.StrongShindo);
         var seconds = WaveTravel.For(quake, false).Arrival(distance);
         return new LocalForecast(Scale, band, strong, quake.OriginTimeUtc.AddSeconds(seconds), seconds,
-            quake.Source == EarthquakeSource.Simulation);
+            quake.IsSimulation);
     }
 }

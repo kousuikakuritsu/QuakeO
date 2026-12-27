@@ -15,12 +15,12 @@
         RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
         ColumnSpacing="14"
         RowSpacing="12">
-    <TextBlock Grid.Row="0" Grid.ColumnSpan="2"
+    <TextBlock x:Name="Instructions" Grid.Row="0" Grid.ColumnSpan="2" TextWrapping="Wrap"
                Text="{x:Static loc:Strings.SimulationInstructions}"
                FontSize="20" FontWeight="Bold" Foreground="White"
                Margin="0,0,0,8" />
 
-    <TextBlock Grid.Row="1" Text="{x:Static loc:Strings.EventName}" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBlock x:Name="EventNameLabel" Grid.Row="1" Text="{x:Static loc:Strings.EventName}" VerticalAlignment="Center" Foreground="#D6E0E5" />
     <TextBox x:Name="TitleInput" Grid.Row="1" Grid.Column="1" />
 
     <TextBlock Grid.Row="2" Text="{x:Static loc:Strings.MagnitudeUnit}" VerticalAlignment="Center" Foreground="#D6E0E5" />
@@ -43,7 +43,7 @@
     <TextBlock Grid.Row="7" Text="{x:Static loc:Strings.ElapsedUnit}" VerticalAlignment="Center" Foreground="#D6E0E5" />
     <TextBox x:Name="ElapsedSecondsInput" Grid.Row="7" Grid.Column="1" />
 
-    <TextBlock Grid.Row="8" Text="{x:Static loc:Strings.ReportNumber}" VerticalAlignment="Center" Foreground="#D6E0E5" />
+    <TextBlock x:Name="SerialLabel" Grid.Row="8" Text="{x:Static loc:Strings.ReportNumber}" VerticalAlignment="Center" Foreground="#D6E0E5" />
     <TextBox x:Name="SerialInput" Grid.Row="8" Grid.Column="1" />
 
     <CheckBox x:Name="IsWarningInput" Grid.Row="9" Grid.ColumnSpan="2"
@@ -58,7 +58,7 @@
       <TextBlock x:Name="ValidationText" Foreground="#FF8A80" TextWrapping="Wrap" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
         <Button Content="{x:Static loc:Strings.Cancel}" IsCancel="True" Click="OnCancelClick" />
-        <Button Content="{x:Static loc:Strings.Generate}" IsDefault="True" Click="OnGenerateClick" />
+        <Button x:Name="GenerateButton" Content="{x:Static loc:Strings.Generate}" IsDefault="True" Click="OnGenerateClick" />
       </StackPanel>
     </StackPanel>
   </Grid>

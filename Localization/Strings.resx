@@ -45,6 +45,7 @@
   <data name="CencReviewed" xml:space="preserve"><value>正式报告</value></data>
   <data name="CencSource" xml:space="preserve"><value>CENC</value></data>
   <data name="CencWarning" xml:space="preserve"><value>中国地震台网地震预警</value></data>
+  <data name="CencAlertTitle" xml:space="preserve"><value>地震预警</value></data>
   <data name="Centimeters" xml:space="preserve"><value>cm</value></data>
   <data name="CheckEndpoint" xml:space="preserve"><value>2. 核对当前配置文件中 [wolfx] 的 websocket_url，确认地址、端口和路径正确。</value></data>
   <data name="CheckNetwork" xml:space="preserve"><value>1. 检查网络连接，确认推送服务已启动。</value></data>
@@ -116,6 +117,7 @@
   <data name="InvalidArrival" xml:space="preserve"><value>首波请填日本时间、+0 至 +1440、即将到达、可能到达或已到达</value></data>
   <data name="InvalidColor" xml:space="preserve"><value>请输入六位或八位十六进制颜色，如 #FFCC00 或 #80FFCC00</value></data>
   <data name="InvalidEndpointHint" xml:space="preserve"><value>推送地址无效。请使用 ws:// 或 wss:// 开头的地址，修改配置后重启 QuakeO。</value></data>
+  <data name="InvalidFiniteNumber" xml:space="preserve"><value>{0}请输入有限数值。</value></data>
   <data name="InvalidNumber" xml:space="preserve"><value>{0}请输入 {1} 至 {2} 之间的有效数字。</value></data>
   <data name="InvalidPath" xml:space="preserve"><value>程序路径不能包含换行</value></data>
   <data name="InvalidSerial" xml:space="preserve"><value>序列报数请输入正整数，或留空表示未提供。</value></data>
@@ -136,6 +138,40 @@
   <data name="JapanFlash" xml:space="preserve"><value>震度速報</value></data>
   <data name="JapanFlashObserved" xml:space="preserve"><value>震度３以上を観測</value></data>
   <data name="JapanFlashRegions" xml:space="preserve"><value>最大震度を観測した地域</value></data>
+  <data name="TickerMorning" xml:space="preserve"><value>午前</value></data>
+  <data name="TickerAfternoon" xml:space="preserve"><value>午後</value></data>
+  <data name="TickerHeadline" xml:space="preserve"><value>{0}{1}時{2}分ごろ　{3}で{4}</value></data>
+  <data name="TickerDetailHeadline" xml:space="preserve"><value>{0}{1}時{2}分ごろ{3}で{4}</value></data>
+  <data name="TickerHypocenter" xml:space="preserve"><value>震源は{0}</value></data>
+  <data name="TickerParameters" xml:space="preserve"><value>深さ{0}　マグニチュード{1}</value></data>
+  <data name="TickerKilometers" xml:space="preserve"><value>{0}キロ</value></data>
+  <data name="TickerShallow" xml:space="preserve"><value>ごく浅い</value></data>
+  <data name="TickerHokkaido" xml:space="preserve"><value>北海道地方</value></data>
+  <data name="TickerTohoku" xml:space="preserve"><value>東北地方</value></data>
+  <data name="TickerKanto" xml:space="preserve"><value>関東地方</value></data>
+  <data name="TickerIzu" xml:space="preserve"><value>伊豆諸島</value></data>
+  <data name="TickerOgasawara" xml:space="preserve"><value>小笠原諸島</value></data>
+  <data name="TickerHokuriku" xml:space="preserve"><value>北陸地方</value></data>
+  <data name="TickerKoshin" xml:space="preserve"><value>甲信地方</value></data>
+  <data name="TickerTokai" xml:space="preserve"><value>東海地方</value></data>
+  <data name="TickerKinki" xml:space="preserve"><value>近畿地方</value></data>
+  <data name="TickerChugoku" xml:space="preserve"><value>中国地方</value></data>
+  <data name="TickerShikoku" xml:space="preserve"><value>四国地方</value></data>
+  <data name="TickerKyushu" xml:space="preserve"><value>九州地方</value></data>
+  <data name="TickerOkinawa" xml:space="preserve"><value>沖縄地方</value></data>
+  <data name="TickerNoTsunami" xml:space="preserve"><value>この地震による津波の心配なし</value></data>
+  <data name="TickerNoJapanImpact" xml:space="preserve"><value>日本への津波の影響なし</value></data>
+  <data name="TickerMinorTide" xml:space="preserve"><value>多少の潮位変化あっても津波被害の心配なし</value></data>
+  <data name="TickerTideCaution" xml:space="preserve"><value>しばらくは海面変動に注意</value></data>
+  <data name="TickerTsunamiCaution" xml:space="preserve"><value>沿岸部では念のため津波に注意</value></data>
+  <data name="TickerTsunamiActive" xml:space="preserve"><value>津波警報・注意報の出ている地域があります</value></data>
+  <data name="TickerTsunamiCleared" xml:space="preserve"><value>津波警報・注意報はすべて解除</value></data>
+  <data name="TickerMajorWarning" xml:space="preserve"><value>大津波警報を発表中</value></data>
+  <data name="TickerWarning" xml:space="preserve"><value>津波警報を発表中</value></data>
+  <data name="TickerAdvisory" xml:space="preserve"><value>津波注意報を発表中</value></data>
+  <data name="TickerShindo" xml:space="preserve"><value>震度{0}</value></data>
+  <data name="TickerWeak" xml:space="preserve"><value>{0}弱</value></data>
+  <data name="TickerStrong" xml:space="preserve"><value>{0}強</value></data>
   <data name="JapanForecast" xml:space="preserve"><value>日本预计震度</value></data>
   <data name="JapanInvestigating" xml:space="preserve"><value>震源は調査中です</value></data>
   <data name="JapanMajorWarning" xml:space="preserve"><value>大津波警報</value></data>
@@ -193,6 +229,10 @@
   <data name="Number" xml:space="preserve"><value>数值</value></data>
   <data name="NumberRange" xml:space="preserve"><value>{0} 至 {1}</value></data>
   <data name="ObservedJapan" xml:space="preserve"><value>日本实测震度：{0} 区</value></data>
+  <data name="ObservedChina" xml:space="preserve"><value>大陆虚拟实测烈度：{0} 县</value></data>
+  <data name="VirtualShindo" xml:space="preserve"><value>虚拟实测震度</value></data>
+  <data name="VirtualIntensity" xml:space="preserve"><value>虚拟实测烈度</value></data>
+  <data name="VirtualTicker" xml:space="preserve"><value>【訓練】{0}</value></data>
   <data name="ObservedTsunami" xml:space="preserve"><value>観測された津波</value></data>
   <data name="OfflineMap" xml:space="preserve"><value>离线地图</value></data>
   <data name="OffshoreObservation" xml:space="preserve"><value>沖合で観測された津波</value></data>
@@ -296,6 +336,13 @@
   <data name="Setting_display_show_cenc_source" xml:space="preserve"><value>显示 CENC 来源标签</value></data>
   <data name="Setting_display_show_fps" xml:space="preserve"><value>显示帧率</value></data>
   <data name="Setting_display_show_fpsHint" xml:space="preserve"><value>在右上角显示 FPS</value></data>
+  <data name="Setting_nhk_ticker_enabled" xml:space="preserve"><value>显示 NHK 震度跑马灯</value></data>
+  <data name="Setting_nhk_ticker_play_count" xml:space="preserve"><value>跑马灯循环播放次数</value></data>
+  <data name="Setting_nhk_ticker_play_countHint" xml:space="preserve"><value>含首次播放，至少 1 次。滚轮手动翻页不计入次数</value></data>
+  <data name="Setting_nhk_ticker_page_seconds" xml:space="preserve"><value>跑马灯每页显示时长</value></data>
+  <data name="Setting_nhk_ticker_page_secondsHint" xml:space="preserve"><value>1–300 秒，适用于首页、震源页和分区页</value></data>
+  <data name="Setting_nhk_ticker_minimum_shindo" xml:space="preserve"><value>跑马灯最低显示震度</value></data>
+  <data name="Setting_nhk_ticker_minimum_shindoHint" xml:space="preserve"><value>仅展示达到所选震度的地区，不影响地图着色</value></data>
   <data name="Setting_display_show_jma_source" xml:space="preserve"><value>显示 JMA 来源标签</value></data>
   <data name="Setting_display_tsunami_max_rows" xml:space="preserve"><value>每页最多行数</value></data>
   <data name="Setting_display_tsunami_max_rowsHint" xml:space="preserve"><value>包括分组标题，至少 2 行</value></data>
@@ -312,6 +359,8 @@
   <data name="Setting_jma_flash_enabled" xml:space="preserve"><value>直连 JMA 震度速報</value></data>
   <data name="Setting_kyoshin_monitor_enabled" xml:space="preserve"><value>显示日本强震测站</value></data>
   <data name="Setting_kyoshin_monitor_style" xml:space="preserve"><value>测站显示风格</value></data>
+  <data name="Setting_kyoshin_monitor_show_shindo" xml:space="preserve"><value>显示日本测站震度</value></data>
+  <data name="Setting_kyoshin_monitor_show_shindoHint" xml:space="preserve"><value>震度 1 及以上显示数字，地图缩小时显示圆点。</value></data>
   <data name="Setting_location_enabled" xml:space="preserve"><value>启用所在地</value></data>
   <data name="Setting_location_enabledHint" xml:space="preserve"><value>需要完整坐标。关闭后保留坐标，停止标记和本地提醒。</value></data>
   <data name="Setting_location_felt_intensity" xml:space="preserve"><value>有感烈度</value></data>
@@ -338,14 +387,16 @@
   <data name="Setting_map_china_county_offset_longitudeHint" xml:space="preserve"><value>度，−5 至 5</value></data>
   <data name="Setting_map_earthquake_zoom" xml:space="preserve"><value>地震聚焦缩放</value></data>
   <data name="Setting_map_earthquake_zoomHint" xml:space="preserve"><value>0.1 – 60</value></data>
+  <data name="Setting_map_prefer_affected_land" xml:space="preserve"><value>预警镜头偏向受影响陆地</value></data>
+  <data name="Setting_map_prefer_affected_landHint" xml:space="preserve"><value>保持震央可见，优先展示预估烈度或震度较高的陆地。没有着色区域时以震央为中心。</value></data>
   <data name="Setting_map_zoom" xml:space="preserve"><value>默认缩放</value></data>
   <data name="Setting_map_zoomHint" xml:space="preserve"><value>0.1 – 10</value></data>
   <data name="Setting_simulation_depth_km" xml:space="preserve"><value>震源深度</value></data>
-  <data name="Setting_simulation_depth_kmHint" xml:space="preserve"><value>千米</value></data>
+  <data name="Setting_simulation_depth_kmHint" xml:space="preserve"><value>0 – 700 千米，架空模式不限范围</value></data>
   <data name="Setting_simulation_elapsed_seconds" xml:space="preserve"><value>发震后已过时间</value></data>
   <data name="Setting_simulation_elapsed_secondsHint" xml:space="preserve"><value>秒</value></data>
   <data name="Setting_simulation_enabled" xml:space="preserve"><value>启用模拟</value></data>
-  <data name="Setting_simulation_enabledHint" xml:space="preserve"><value>F9 模拟地震，F11 模拟海啸</value></data>
+  <data name="Setting_simulation_enabledHint" xml:space="preserve"><value>F9 模拟预警，F11 手动模拟海啸。架空模式下 F9 始终可用，虚拟台网自动发布地震预警，日本近海强震可触发模拟海啸。</value></data>
   <data name="Setting_simulation_is_final" xml:space="preserve"><value>默认为最终报</value></data>
   <data name="Setting_simulation_is_warning" xml:space="preserve"><value>默认为警报</value></data>
   <data name="Setting_simulation_latitude" xml:space="preserve"><value>震央纬度</value></data>
@@ -353,7 +404,7 @@
   <data name="Setting_simulation_longitude" xml:space="preserve"><value>震央经度</value></data>
   <data name="Setting_simulation_longitudeHint" xml:space="preserve"><value>度</value></data>
   <data name="Setting_simulation_magnitude" xml:space="preserve"><value>震级</value></data>
-  <data name="Setting_simulation_magnitudeHint" xml:space="preserve"><value>M 0 – 10</value></data>
+  <data name="Setting_simulation_magnitudeHint" xml:space="preserve"><value>M 0 – 10，架空模式不限范围</value></data>
   <data name="Setting_simulation_serial" xml:space="preserve"><value>预警报数</value></data>
   <data name="Setting_simulation_serialHint" xml:space="preserve"><value>从 1 开始</value></data>
   <data name="Setting_simulation_title" xml:space="preserve"><value>默认震源地名称</value></data>
@@ -387,8 +438,23 @@
   <data name="Setting_wolfx_jma_tsunami_enabledHint" xml:space="preserve"><value>通过 Wolfx 推送</value></data>
   <data name="Setting_wolfx_max_alert_age_seconds" xml:space="preserve"><value>推送最大有效时长</value></data>
   <data name="Setting_wolfx_max_alert_age_secondsHint" xml:space="preserve"><value>秒。过短可能过滤有效预警，过长可能接收旧报。</value></data>
-  <data name="Setting_wolfx_replay" xml:space="preserve"><value>回放模式</value></data>
-  <data name="Setting_wolfx_replayHint" xml:space="preserve"><value>回放时使用推送时间，强制关闭时间校验、测站和 JMA 直连。</value></data>
+  <data name="RunModeLabel" xml:space="preserve"><value>运行模式</value></data>
+  <data name="RunModeHint" xml:space="preserve"><value>重启后生效。回放使用 Wolfx 推送时间，关闭时间校验和其他实时数据源。架空模式完全离线，地震和海啸信息均为模拟，无法接收真实预警。</value></data>
+  <data name="NormalMode" xml:space="preserve"><value>正常</value></data>
+  <data name="ReplayMode" xml:space="preserve"><value>回放</value></data>
+  <data name="FictionalMode" xml:space="preserve"><value>架空</value></data>
+  <data name="FictionalOffline" xml:space="preserve"><value>架空模式已离线，不接收真实预警</value></data>
+  <data name="FictionalIndicator" xml:space="preserve"><value>架空模式 · 离线模拟</value></data>
+  <data name="FictionalFast" xml:space="preserve"><value>架空模式 · 快进 {0}×</value></data>
+  <data name="FictionalTitle" xml:space="preserve"><value>架空模式 · 模拟地震</value></data>
+  <data name="FictionalCreate" xml:space="preserve"><value>生成地震</value></data>
+  <data name="FictionalInstructions" xml:space="preserve"><value>按住空格查看波圈。按住 → 快进，有预警 10×，无预警 60×。&#10;F10 清除模拟地震，F12 单独解除模拟海啸。</value></data>
+  <data name="TsunamiAboveTen" xml:space="preserve"><value>10 m超</value></data>
+  <data name="TsunamiBelowAdvisory" xml:space="preserve"><value>0.2 m未満</value></data>
+  <data name="FictionalStarted" xml:space="preserve"><value>已生成模拟地震，等待虚拟测站观测</value></data>
+  <data name="FictionalFailure" xml:space="preserve"><value>虚拟测站计算失败</value></data>
+  <data name="FictionalJma" xml:space="preserve"><value>模拟 JMA</value></data>
+  <data name="FictionalCenc" xml:space="preserve"><value>模拟 CENC</value></data>
   <data name="Setting_wolfx_reply_to_heartbeat" xml:space="preserve"><value>回复心跳包</value></data>
   <data name="Setting_wolfx_reply_to_heartbeatHint" xml:space="preserve"><value>根据服务器要求设置</value></data>
   <data name="Setting_wolfx_show_tsunami_forecast" xml:space="preserve"><value>显示海啸预报</value></data>
@@ -445,7 +511,6 @@
   <data name="TsunamiPrefix" xml:space="preserve"><value>JMA 海啸 · {0}</value></data>
   <data name="TsunamiSimulationTime" xml:space="preserve"><value>仅本机模拟   ·   F12 解除    |    打开时的日本时间 {0:yyyy-MM-dd HH:mm}</value></data>
   <data name="TsunamiSimulationTitle" xml:space="preserve"><value>F11 模拟海啸预警</value></data>
-  <data name="TsunamiStale" xml:space="preserve"><value>数据失效 · 状态待核实</value></data>
   <data name="TsunamiUnknown" xml:space="preserve"><value>状态不明 · 请核对官方信息</value></data>
   <data name="TsunamiWarning" xml:space="preserve"><value>海啸警报</value></data>
   <data name="UnknownSource" xml:space="preserve"><value>Unknown</value></data>
@@ -465,4 +530,16 @@
   <data name="WolfxReceiveError" xml:space="preserve"><value>Wolfx 接收错误：{0}</value></data>
   <data name="WolfxReconnecting" xml:space="preserve"><value>Wolfx 连接已关闭，准备重连</value></data>
   <data name="WolfxSocketError" xml:space="preserve"><value>Wolfx WebSocket 错误：{0}</value></data>
+  <data name="AboutTitle" xml:space="preserve"><value>关于 QuakeO</value></data>
+  <data name="AboutShortcut" xml:space="preserve"><value>关于  {0}   ·   F2</value></data>
+  <data name="AboutDescription" xml:space="preserve"><value>地震预警、地震信息与海啸信息可视化</value></data>
+  <data name="AboutNotice" xml:space="preserve"><value>本应用免费开源，使用非官方数据源。预警和本地估算仅供参考，请以官方发布的信息为准。</value></data>
+  <data name="AboutLicense" xml:space="preserve"><value>AGPL-3.0-only</value></data>
+  <data name="ProjectLink" xml:space="preserve"><value>GitHub 项目主页</value></data>
+  <data name="CheckUpdates" xml:space="preserve"><value>检查更新</value></data>
+  <data name="CheckingUpdates" xml:space="preserve"><value>正在检查更新…</value></data>
+  <data name="UpdateCheckFailed" xml:space="preserve"><value>无法获取 GitHub 版本信息，请稍后重试。</value></data>
+  <data name="UpdateAvailable" xml:space="preserve"><value>发现新版本 v{0}</value></data>
+  <data name="NoUpdates" xml:space="preserve"><value>未发现更新的正式版</value></data>
+  <data name="OpenRelease" xml:space="preserve"><value>查看更新并下载</value></data>
 </root>

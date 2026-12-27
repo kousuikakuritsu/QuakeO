@@ -21,11 +21,12 @@ public sealed class MapCanvas : Control, IDisposable
     private const double WaveProgressBarSpacing = 4;
     private const double TileOverlap = 0.5;
     private const double WaveVisibilityMarginPixels = 4;
-    private const double MaximumWaveSegmentPixels = 4;
+    private const double MaximumWaveChordError = 0.2;
     private const double CacheMargin = 1.15;
     private const int RevisionPreviewLimitMs = 120;
     private const double RouteWidths = 3;
     private const double RouteHeights = 1.5;
+    private const int DenseRoutePixelLimit = 4_000_000;
     private static readonly int[] WaveSegmentCounts = [48, 72, 90, 120, 144, 180, 240, 360, 720];
     private static readonly (double Sin, double Cos)[] WaveBearings = CreateWaveBearings(720);
     private static readonly Pen EpicenterOutlinePen = new(
@@ -70,6 +71,12 @@ public sealed class MapCanvas : Control, IDisposable
     private VectorTileCache? _tileCache;
     private TsunamiLayer? _tsunamiLayer;
     private KyoshinLayer _kyoshin;
+    private KyoshinLayer? _mainlandStations;
+    private WavePathState[] _hiddenSources = [];
+    private bool _revealSources;
+    private bool ShowSourceWaves => _revealSources && _hiddenSources.Length != 0;
+    private static readonly SolidColorBrush SourceWave = new(Color.Parse("#D8DFE5"));
+    internal IReadOnlyList<IntensityRegionLayer> IntensityLayers => _intensityLayers;
     private readonly DispatcherTimer _tsunamiWake = new();
     private readonly System.Diagnostics.Stopwatch _tsunamiElapsed = new();
     private bool _tsunamiFading;
@@ -79,8 +86,9 @@ public sealed class MapCanvas : Control, IDisposable
     private WavePathState[] _wavePathStates = [];
     private Earthquake? _earthquake;
     private EarthquakeInformation? _earthquakeInformation;
-    // Historical estimates only feed the region layers, never the live wave or alert list.
-    private Earthquake[] _informationEstimates = [];
+    // Bulletin estimates only feed the region layers, never the live wave or alert list.
+    private Earthquake? _informationEstimate;
+    private bool _estimateJapanOnly;
     internal bool ShowingInformationEstimate { get; private set; }
     // CENC provides a peak without a follow-up regional observation feed.
     private bool BlinkInformationRing => ShowingInformationEstimate && _earthquakeInformation?.Source == EarthquakeSource.Jma;
@@ -88,7 +96,9 @@ public sealed class MapCanvas : Control, IDisposable
     private StreamGeometry? _estimatedRing;
     private static readonly IReadOnlyDictionary<string, byte> PendingObservations = new Dictionary<string, byte>();
     private IReadOnlyDictionary<string, byte>? _observations;
+    private IntensityRegionScale? _virtualObservationScale;
     internal string? FlashAreas { get; private set; }
+    internal IReadOnlyDictionary<string, string> JapanAreaNames { get; private set; } = new Dictionary<string, string>();
     internal int? FlashPeak => FlashAreas is not null && _observations is { Count: > 0 } ? _observations.Values.Max() : null;
     private double _flashTransitionSeconds;
     private double _waveAgeSeconds;
@@ -134,7 +144,7 @@ public sealed class MapCanvas : Control, IDisposable
     public MapCanvas(AppSettings settings)
     {
         _settings = settings;
-        _kyoshin = new KyoshinLayer(settings.KyoshinStyle);
+        _kyoshin = new KyoshinLayer(settings);
         WaveTravel.WarmUp();
         _oceanBrush = new SolidColorBrush(settings.Ocean);
         _pWaveBrush = new SolidColorBrush(settings.PWave);
@@ -160,7 +170,7 @@ public sealed class MapCanvas : Control, IDisposable
         ConfigureLocation(settings);
         SizeChanged += (_, _) =>
         {
-            if (Site?.Location.FitStrongAlert == true)
+            if (_settings.PreferAffectedLand || Site?.Location.FitStrongAlert == true)
                 RefreshLocalCamera();
             if (CanFocusTsunami && _tsunamiLayer?.ActiveBounds is not null)
                 TransitionToIdleView(0);
@@ -175,8 +185,18 @@ public sealed class MapCanvas : Control, IDisposable
         _pWaveBrush.Color = settings.PWave;
         _sWaveBrush.Color = settings.SWave;
         _sWaveWarningBrush.Color = settings.SWaveWarning;
-        if (previous.KyoshinStyle != settings.KyoshinStyle)
-            _kyoshin = new KyoshinLayer(settings.KyoshinStyle);
+        if (previous.KyoshinStyle != settings.KyoshinStyle ||
+            previous.KyoshinShowShindo != settings.KyoshinShowShindo || field.IsPalette)
+        {
+            var frame = _kyoshin.Frame;
+            _kyoshin = new KyoshinLayer(settings);
+            _kyoshin.Update(frame);
+            if (_mainlandStations is { } previousStations)
+            {
+                _mainlandStations = new KyoshinLayer(settings, mainland: true);
+                _mainlandStations.Update(previousStations.Frame);
+            }
+        }
         if (previous.TsunamiFlash != settings.TsunamiFlash)
             _tsunamiWake.Stop();
         if (!previous.SimulationEnabled && settings.SimulationEnabled && _tsunamiLayer is null)
@@ -256,11 +276,16 @@ public sealed class MapCanvas : Control, IDisposable
         _earthquake = null;
         _earthquakeInformation = information;
         _informationEpicenterPen = GetInformationEpicenterPen(information);
-        var observations = information.IsJmaIntensityReport ? information.Observations : null;
-        var estimate = fromHistory && observations is null ? information.CreateIntensityEstimate() : null;
+        var observations = information.IsVirtual || information.IsJmaIntensityReport ? information.Observations : null;
+        if (!information.IsVirtual && observations is { Count: 0 })
+            observations = null;
+        var liveDetail = !fromHistory && !information.IsVirtual &&
+                         information.JmaObservationTitle == EarthquakeInformation.DetailTitle;
+        var estimate = (fromHistory || liveDetail) && observations is null
+            ? information.CreateIntensityEstimate() : null;
         if (information.IsJmaIntensityReport && estimate is null)
             observations ??= PendingObservations;
-        SetInformationLayers(observations, estimate);
+        SetInformationLayers(observations, estimate, information, estimateJapanOnly: liveDetail);
         FlashAreas = null;
         if (information.IsJmaFlash)
         {
@@ -281,9 +306,10 @@ public sealed class MapCanvas : Control, IDisposable
 
     internal bool ShowObservations(EarthquakeInformation info, IReadOnlyDictionary<string, byte> observations)
     {
-        if (!ReferenceEquals(_earthquakeInformation, info) || !info.IsJmaIntensityReport)
+        if (!ReferenceEquals(_earthquakeInformation, info) || !info.IsJmaIntensityReport ||
+            !observations.Any(pair => pair.Value > 0 && JapanAreaNames.ContainsKey(pair.Key)))
             return false;
-        SetInformationLayers(observations);
+        SetInformationLayers(observations, information: info);
         if (info.IsJmaFlash && FlashAreas is null)
             FocusFlashAreas();
         UpdateMapStatus();
@@ -301,16 +327,38 @@ public sealed class MapCanvas : Control, IDisposable
             followEarthquakeZoom: false);
     }
 
-    private void SetInformationLayers(IReadOnlyDictionary<string, byte>? observations, Earthquake? estimate = null)
+    internal void RefreshVirtualObservations(EarthquakeInformation info)
+    {
+        if (!info.IsVirtual || _earthquakeInformation?.EventId != info.EventId ||
+            _earthquakeInformation.IsJmaFlash != info.IsJmaFlash)
+            return;
+        _earthquakeInformation = info;
+        _informationEpicenterPen = GetInformationEpicenterPen(info);
+        SetInformationLayers(info.Observations, information: info);
+        UpdateMapStatus();
+        InvalidateVisual();
+    }
+
+    private void SetInformationLayers(IReadOnlyDictionary<string, byte>? observations, Earthquake? estimate = null,
+        EarthquakeInformation? information = null, bool estimateJapanOnly = false)
     {
         if (observations is null)
             FlashAreas = null;
-        var estimatesChanged = estimate is not null || _informationEstimates.Length != 0;
-        if (!estimatesChanged && ReferenceEquals(_observations, observations))
+        var estimatesChanged = estimate is not null || _informationEstimate is not null;
+        IntensityRegionScale? scale = information is { IsVirtual: true } && observations is not null
+            ? information.Source == EarthquakeSource.Jma ? IntensityRegionScale.JapanShindo : IntensityRegionScale.ChinaMacroseismic
+            : null;
+        var scaleChanged = _virtualObservationScale != scale;
+        if (!estimatesChanged && !scaleChanged && ReferenceEquals(_observations, observations))
             return;
-        _informationEstimates = estimate is null ? [] : [estimate];
+        var updateJapanOnly = !scaleChanged && scale is null &&
+                              (_informationEstimate is null || _estimateJapanOnly) &&
+                              (estimate is null || estimateJapanOnly);
+        _informationEstimate = estimate;
+        _estimateJapanOnly = estimateJapanOnly;
         _observations = observations;
-        UpdateIntensityLayers(japanOnly: !estimatesChanged);
+        _virtualObservationScale = scale;
+        UpdateIntensityLayers(japanOnly: updateJapanOnly);
     }
 
     private bool CanFocusTsunami => _earthquakes.Length == 0 && _earthquakeInformation is null &&
@@ -355,10 +403,18 @@ public sealed class MapCanvas : Control, IDisposable
 
     private LocalCamera? FitLocalCamera(Earthquake? quake)
     {
-        if (quake is null || Site is not { Location.FitStrongAlert: true } site ||
-            Bounds.Width <= 0 || Bounds.Height <= 0 || site.Estimate(quake) is not { Strong: true })
+        if (quake is null || Bounds.Width <= 0 || Bounds.Height <= 0)
             return null;
-        return LocalCamera.Fit(quake, site.Location, Bounds.Size, _settings.EarthquakeZoom, _cameraPanels);
+        var location = Site is { Location.FitStrongAlert: true } site && site.Estimate(quake) is { Strong: true }
+            ? site.Location : null;
+        var land = new LandFocus();
+        if (_settings.PreferAffectedLand)
+            foreach (var layer in _intensityLayers)
+                land.Merge(layer.GetLandFocus(quake));
+
+        return location is null && land.Offset == default
+            ? null
+            : LocalCamera.Fit(quake, location, Bounds.Size, _settings.EarthquakeZoom, _cameraPanels, land.Offset);
     }
 
     private void RefreshLocalCamera()
@@ -622,7 +678,7 @@ public sealed class MapCanvas : Control, IDisposable
             _cameraTransition is not null ||
             cameraWasTransitioning ||
             _pendingSnapshot is not null ||
-            _earthquakes.Length > 0)
+            _earthquakes.Length > 0 || ShowSourceWaves)
         {
             InvalidateVisual();
         }
@@ -641,7 +697,7 @@ public sealed class MapCanvas : Control, IDisposable
     private void RequestNextFrame()
     {
         if (!_framePending && (_tsunamiFading || _pendingSnapshot is not null || _cameraTransition is not null ||
-            _earthquake is not null || _earthquakes.Length > 0) && TopLevel.GetTopLevel(this) is { } host)
+            _earthquake is not null || _earthquakes.Length > 0 || ShowSourceWaves) && TopLevel.GetTopLevel(this) is { } host)
         {
             _framePending = true;
             host.RequestAnimationFrame(Advance);
@@ -667,8 +723,10 @@ public sealed class MapCanvas : Control, IDisposable
             return;
         }
 
+        var now = EventClock.GetUtcNow();
+        var view = _pickView ?? SourceView(now);
         var zoomLevel = Math.Clamp(
-            Math.Log2(Bounds.Width * (_pickView?.Zoom ?? _zoom) / VectorTileCache.TileSize),
+            Math.Log2(Bounds.Width * (view?.Zoom ?? _zoom) / VectorTileCache.TileSize),
             0,
             19);
         _renderZoom = (int)(_cameraTransition is null ? Math.Ceiling(zoomLevel) : Math.Round(zoomLevel));
@@ -687,23 +745,27 @@ public sealed class MapCanvas : Control, IDisposable
         var matrixSize = 1 << _renderZoom;
         var worldPixelSize = (double)VectorTileCache.TileSize * matrixSize;
         _renderWorldPixelSize = worldPixelSize;
-        _renderCenterWorldX = (_pickView?.X ?? (_centerLongitude + 180) / 360) * worldPixelSize;
-        _renderCenterWorldY = _pickView?.Y * worldPixelSize ?? GetWorldPixelY(_centerLatitude, worldPixelSize);
+        _renderCenterWorldX = (view?.X ?? (_centerLongitude + 180) / 360) * worldPixelSize;
+        _renderCenterWorldY = view?.Y * worldPixelSize ?? GetWorldPixelY(_centerLatitude, worldPixelSize);
 
         DrawBackground(context);
         _kyoshin.Draw(context, Bounds.Size, _renderCenterWorldX / worldPixelSize,
             _renderCenterWorldY / worldPixelSize, worldPixelSize * _renderTileScale);
+        _mainlandStations?.Draw(context, Bounds.Size, _renderCenterWorldX / worldPixelSize,
+            _renderCenterWorldY / worldPixelSize, worldPixelSize * _renderTileScale);
         DrawTsunami(context, worldPixelSize);
         RequestNextFrame();
 
-        var now = EventClock.GetUtcNow();
-        var blinkTime = now.ToUnixTimeMilliseconds();
+        var blinkTime = EventClock is Services.SimulationClock ? Environment.TickCount64 : now.ToUnixTimeMilliseconds();
         var epicenterVisible = (blinkTime / EpicenterBlinkMs) % 2 == 0;
         var viewportAngularRadius = GetViewportAngularRadius();
         foreach (var wavePathState in _wavePathStates)
         {
             DrawWave(context, wavePathState, now, viewportAngularRadius);
         }
+        if (ShowSourceWaves)
+            foreach (var state in _hiddenSources)
+                DrawWave(context, state, now, viewportAngularRadius, reveal: true);
 
         foreach (var earthquake in _earthquakes)
         {
@@ -944,6 +1006,11 @@ public sealed class MapCanvas : Control, IDisposable
             center += new Vector(dx / (2 * scale), dy / (2 * scale));
             size = new Size(size.Width + Math.Abs(dx), size.Height + Math.Abs(dy));
             density = Math.Min(dpi * 0.8, Math.Sqrt(2_500_000 / (size.Width * size.Height)));
+            // Short hops between concurrent alerts can afford a denser route
+            // image. Sample it directly during the flight instead of filtering
+            // every output pixel while all the wave fronts are being drawn.
+            if (_earthquakes.Length >= 2 && size.Width * size.Height * dpi * dpi <= DenseRoutePixelLimit)
+                density = dpi;
 
             var zoomLevel = Math.Clamp(
                 (int)Math.Round(Math.Log2(scale * density / VectorTileCache.TileSize)), 0, view.Zoom);
@@ -967,12 +1034,20 @@ public sealed class MapCanvas : Control, IDisposable
                area.Contains(snapshot.Crop(target, targetScale, Bounds.Size));
     }
 
+    private bool CanKeepBackground(Point center, double scale, Point target, double targetScale, double dpi)
+        => _background is { Complete: true, Ready: true, Moving: false, BaseOnly: false } current &&
+           Math.Min(scale, targetScale) >= current.Scale * 0.92 &&
+           Math.Max(scale, targetScale) <= current.Scale * 1.05 &&
+           CoversRoute(current, center, scale, target, targetScale, dpi);
+
     private void PrepareNextSnapshot(Earthquake next, TileView view, Point center, double scale, double dpi)
     {
         var age = Math.Max(0, (EventClock.GetUtcNow() - next.OriginTimeUtc).TotalSeconds);
         var (latitude, longitude, zoom) = EarthquakeTarget(next, age, _upcomingCamera, _centerLongitude);
         var target = new Point((longitude + 180) / 360, GetWorldPixelY(latitude, 1));
         var targetScale = Math.Max(VectorTileCache.TileSize, Bounds.Width * zoom);
+        if (CanKeepBackground(center, scale, target, targetScale, dpi))
+            return;
         if (_lastTransition is not { } job || !CoversRoute(job, center, scale, target, targetScale, dpi))
         {
             // Avoid repeatedly preparing a route that cannot fit the bounded motion bitmap.
@@ -993,7 +1068,8 @@ public sealed class MapCanvas : Control, IDisposable
         {
             return;
         }
-        if (AdvanceSnapshot(job, 2, System.Diagnostics.Stopwatch.GetTimestamp()) && !job.Complete)
+        var budgetMs = _earthquakes.Length >= 2 && job.Bitmap.Dpi.X >= dpi * 96 ? 1 : 2;
+        if (AdvanceSnapshot(job, budgetMs, System.Diagnostics.Stopwatch.GetTimestamp()) && !job.Complete)
         {
             job.Bitmap.Dispose();
             _lastTransition = null;
@@ -1002,20 +1078,25 @@ public sealed class MapCanvas : Control, IDisposable
 
     private void DrawBackground(DrawingContext context)
     {
-        var moving = _pickView is null && _cameraTransition is not null;
+        var moving = !ShowSourceWaves && _pickView is null && _cameraTransition is not null;
         var view = new TileView(_renderZoom, _renderTileScale, _renderCenterWorldX, _renderCenterWorldY);
-        var idle = !moving && _earthquakes.Length == 0 && _informationEstimates.Length == 0 &&
+        var idle = !moving && _earthquakes.Length == 0 && _informationEstimate is null &&
                    _observations is not { Count: > 0 };
         var dpi = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         var center = new Point(view.X / _renderWorldPixelSize, view.Y / _renderWorldPixelSize);
         var scale = _renderWorldPixelSize * view.Scale;
         // Prepared and reverse routes share one slot. Only publish a finished map
         // after checking both endpoints against the actual camera and zoom.
-        if (moving && _cameraTransition is { } transition && _background is not { Moving: true } &&
-            _lastTransition is { Complete: true } cached)
+        var keepBackground = false;
+        if (moving && _cameraTransition is { } transition && _background is not { Moving: true })
         {
             var (target, targetScale) = GetTransitionTarget(transition);
-            if (CoversRoute(cached, center, scale, target, targetScale, dpi))
+            // A short pan can fit entirely inside the existing full-resolution
+            // snapshot. Keep its layers together and recheck each moving frame.
+            keepBackground = _pendingSnapshot is null &&
+                CanKeepBackground(center, scale, target, targetScale, dpi);
+            if (!keepBackground && _lastTransition is { Complete: true } cached &&
+                CoversRoute(cached, center, scale, target, targetScale, dpi))
             {
                 _lastTransition = null;
                 _pendingSnapshot?.Bitmap.Dispose();
@@ -1054,7 +1135,7 @@ public sealed class MapCanvas : Control, IDisposable
 
         // Include allocation and the first clear in the budget when returning to full resolution.
         var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (_pendingSnapshot is null && (!covered || refresh || _background!.BaseOnly != idle ||
+        if (!keepBackground && _pendingSnapshot is null && (!covered || refresh || _background!.BaseOnly != idle ||
             _background.Viewport != Bounds.Size ||
             _background.Dpi != dpi || _background.Moving != moving || ratio < 0.92 || ratio > (moving ? 1.6 : 1.05)))
         {
@@ -1074,16 +1155,22 @@ public sealed class MapCanvas : Control, IDisposable
             }
         }
 
-        if (_pickView is null && _pendingSnapshot is null && !moving && _upcomingEarthquake is { } upcoming)
+        if (!ShowSourceWaves && _pickView is null && _pendingSnapshot is null && !moving && _upcomingEarthquake is { } upcoming)
         {
             PrepareNextSnapshot(upcoming, view, center, scale, dpi);
         }
 
         // Keep the complete transition image while the destination tiles arrive.
         var settling = covered && !moving && _background is { Moving: true, Complete: true };
+        // Leave more of the frame for the wave fronts when a finished image
+        // already covers the view. Long flights can outrun the current crop,
+        // so keep the larger work slice for those and for uncovered regions.
+        var budgetMs = covered ? 2 : 3;
+        if (covered && _earthquakes.Length >= 2 && (!moving || _pendingSnapshot?.Bitmap.Dpi.X >= dpi * 96))
+            budgetMs = 1;
         if (_pendingSnapshot is { } next &&
             (!settling || next.NextTile != 0 || DrawTiles(null, next.Bitmap.Size, next.Tiles)) &&
-            AdvanceSnapshot(next, covered ? 2 : 3, startedAt))
+            AdvanceSnapshot(next, budgetMs, startedAt))
         {
             if (!moving && _background is { Moving: true, Complete: true } previous)
             {
@@ -1122,8 +1209,12 @@ public sealed class MapCanvas : Control, IDisposable
 
     private void DrawSnapshot(DrawingContext context, Snapshot snapshot, Rect source, Point center, double scale)
     {
-        // Bilinear filtering avoids building mipmaps for a changing crop.
-        using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.LowQuality }))
+        // Keep the same fractional source rect as the markers. Low-density
+        // previews and long flights still need bilinear filtering.
+        var direct = _cameraTransition is not null && _pickView is null && _earthquakes.Length >= 2 &&
+                     snapshot.Bitmap.Dpi.X >= snapshot.Dpi * 96 && scale <= snapshot.Scale * 1.2;
+        var filter = direct ? BitmapInterpolationMode.None : BitmapInterpolationMode.LowQuality;
+        using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = filter }))
         {
             // Fill transparent gaps from newly arrived tiles, underneath the forecast.
             // Never modify an image that may still be in use by the compositor.
@@ -1383,6 +1474,40 @@ public sealed class MapCanvas : Control, IDisposable
         }
     }
 
+    // Override only the rendered view. The underlying alert, information
+    // or tsunami camera continues to follow its own timeline while Space is held.
+    private (double X, double Y, double Zoom)? SourceView(DateTimeOffset now)
+    {
+        if (!ShowSourceWaves)
+            return null;
+        var source = _hiddenSources[^1].Earthquake;
+        var age = Math.Max(0, (now - source.OriginTimeUtc).TotalSeconds);
+        var (lat, lon, zoom) = EarthquakeTarget(source, age, null, _centerLongitude);
+        return ((lon + 180) / 360, GetWorldPixelY(lat, 1), zoom);
+    }
+
+    internal void RevealSources(bool show)
+    {
+        if (_revealSources == show)
+            return;
+        _revealSources = show;
+        InvalidateVisual();
+    }
+
+    internal void SetHiddenSources(IEnumerable<Earthquake> sources)
+    {
+        _hiddenSources = sources.SelectMany(q => new[] { new WavePathState(q, true), new WavePathState(q, false) }).ToArray();
+        if (_revealSources)
+            InvalidateVisual();
+    }
+
+    internal void SetMainlandStations(QuakeO.Services.KyoshinFrame? frame)
+    {
+        _mainlandStations ??= new KyoshinLayer(_settings, mainland: true);
+        _mainlandStations.Update(frame);
+        InvalidateVisual();
+    }
+
     internal void SetKyoshinFrame(QuakeO.Services.KyoshinFrame? frame)
     {
         _kyoshin.Update(frame);
@@ -1439,6 +1564,7 @@ public sealed class MapCanvas : Control, IDisposable
             var regionsPath = _settings.IntensityRegionsGeoJsonPath;
             var taiwanPath = _settings.TaiwanRegionsGeoJsonPath;
             var japan = LoadRegions(Strings.JapanRegions, () => GeoJsonLoader.LoadSeismicRegions(regionsPath));
+            JapanAreaNames = japan.Regions.DistinctBy(r => r.Code).ToDictionary(r => r.Code, r => r.Name);
             var taiwan = LoadRegions(Strings.TaiwanRegions, () => GeoJsonLoader.LoadTaiwanRegions(taiwanPath));
             var hasTaiwan = taiwan.Regions.Count > 0;
             var counties = LoadRegions(Strings.ChinaCounties, () => TopoJsonSeismicRegionLoader.Load(
@@ -1508,6 +1634,20 @@ public sealed class MapCanvas : Control, IDisposable
         });
     }
 
+    internal bool IsLand(double latitude, double longitude) =>
+        _tileCache?.ContainsLand(longitude * VectorTileCache.HalfWorld / 180,
+            VectorTileCache.HalfWorld - GetWorldPixelY(latitude, VectorTileCache.WorldWidth)) == true;
+
+    internal Lazy<VirtualOcean>? CreateVirtualOcean()
+    {
+        if (_tileCache is not { } tiles)
+            return null;
+        if (_tsunamiLayer is null)
+            LoadTsunamiLayer();
+        var path = Path.Combine(_settings.GeoJsonDirectory, GeoJsonLoader.TsunamiFile);
+        return _tsunamiLayer is null ? null : new Lazy<VirtualOcean>(() => new VirtualOcean(tiles, path));
+    }
+
     private void LoadTsunamiLayer()
     {
         try
@@ -1534,7 +1674,7 @@ public sealed class MapCanvas : Control, IDisposable
 
     private void UpdateIntensityLayers(bool revision = false, bool japanOnly = false)
     {
-        var forecasts = _earthquakes.Length > 0 ? _earthquakes : _informationEstimates;
+        ShowingInformationEstimate = false;
         var changed = false;
         var hasForecast = false;
         foreach (var layer in _intensityLayers)
@@ -1544,11 +1684,19 @@ public sealed class MapCanvas : Control, IDisposable
                 continue;
             hasForecast |= layer.BandCount > 0;
             var previous = layer.RenderIdentity;
-            layer.SetEarthquakes(forecasts, japan ? _observations : null);
+            // An exercise bulletin describes one network only. Avoid presenting
+            // overlapping EEW forecasts from other layers as measured shaking.
+            if (_virtualObservationScale is { } scale)
+                layer.SetEarthquakes(_earthquakes, layer.Scale == scale ? _observations : PendingObservations);
+            else
+            {
+                var useEstimate = _estimateJapanOnly ? japan : _earthquakes.Length == 0;
+                var estimate = useEstimate ? _informationEstimate : null;
+                layer.SetEarthquakes(_earthquakes, japan ? _observations : null, estimate);
+                ShowingInformationEstimate |= estimate is not null && layer.BandCount > 0;
+            }
             changed |= previous != layer.RenderIdentity;
         }
-        ShowingInformationEstimate = _earthquakes.Length == 0 && _informationEstimates.Length > 0 &&
-                                     _intensityLayers.Any(layer => layer.BandCount > 0);
         if (!BlinkInformationRing)
             _estimateBlink.Stop();
         if (changed)
@@ -1638,7 +1786,7 @@ public sealed class MapCanvas : Control, IDisposable
         DrawingContext context,
         WavePathState state,
         DateTimeOffset now,
-        double viewportAngularRadius)
+        double viewportAngularRadius, bool reveal = false)
     {
         var earthquake = state.Earthquake;
         var waveAgeSeconds = Math.Max(0, (now - earthquake.OriginTimeUtc).TotalSeconds);
@@ -1676,10 +1824,19 @@ public sealed class MapCanvas : Control, IDisposable
         var worldPixelSize = _renderWorldPixelSize;
         var pixelsPerMeter = worldPixelSize / VectorTileCache.WorldWidth * _renderTileScale;
 
-        if (state.Geometry is null || state.LastAngularDistance != angularDistance ||
-            state.LastInnerDistance != innerDistance)
+        var segments = GetWaveSegmentCount(earthquake.Latitude, angularDistance, pixelsPerMeter);
+        // Build both edges in the projection pass to avoid stroking many paths
+        // on the compositor. Keep normal pen joins for tiny or pole-clipped rings.
+        var screenThickness = state.IsPWave ? 2 : 3;
+        var fillStroke = _earthquakes.Length >= 2 && angularDistance * EarthRadiusMeters * pixelsPerMeter > 8 &&
+                         Math.Abs(earthquake.Latitude) + angularDistance * 180 / Math.PI < 85;
+        var halfWidth = fillStroke ? screenThickness * 0.5 / pixelsPerMeter : 0;
+        if (state.Geometry is null || state.LastAngularDistance != angularDistance || state.HalfWidth != halfWidth ||
+            state.LastInnerDistance != innerDistance || state.Segments != segments)
         {
-            state.Geometry = CreateWaveGeometry(state, angularDistance, innerDistance);
+            state.Geometry = CreateWaveGeometry(state, angularDistance, innerDistance, segments, halfWidth);
+            state.HalfWidth = halfWidth;
+            state.Segments = segments;
             state.LastAngularDistance = angularDistance;
             state.LastInnerDistance = innerDistance;
         }
@@ -1708,10 +1865,9 @@ public sealed class MapCanvas : Control, IDisposable
             return;
         }
 
-        var screenThickness = state.IsPWave ? 2 : 3;
-        var brush = state.IsPWave ? _pWaveBrush : GetSWaveBrush(earthquake);
-        if (state.ScaledPen is null || !ReferenceEquals(state.ScaledPen.Brush, brush) ||
-            Math.Abs(pixelsPerMeter - state.PenScale) / state.PenScale > 0.01)
+        var brush = reveal ? SourceWave : state.IsPWave ? _pWaveBrush : GetSWaveBrush(earthquake);
+        if (!fillStroke && (state.ScaledPen is null || !ReferenceEquals(state.ScaledPen.Brush, brush) ||
+            Math.Abs(pixelsPerMeter - state.PenScale) / state.PenScale > 0.01))
         {
             state.ScaledPen = new Pen(brush, screenThickness / pixelsPerMeter);
             state.PenScale = pixelsPerMeter;
@@ -1727,14 +1883,38 @@ public sealed class MapCanvas : Control, IDisposable
         {
             if (state.Fade is { } fade && innerDistance < angularDistance)
                 context.Custom(fade.CreateDrawOperation(geometryBounds, brush.Color, centerOpacity));
-            context.DrawGeometry(null, state.ScaledPen, state.Geometry);
+            if (fillStroke)
+                context.DrawGeometry(brush, null, state.Geometry);
+            else
+                context.DrawGeometry(null, state.ScaledPen, state.Geometry);
         }
     }
 
-    private Geometry CreateWaveGeometry(
+    private static int GetWaveSegmentCount(double latitude, double radius, double pixelsPerMeter)
+    {
+        // Bound the deviation from a chord, rather than subdividing long, nearly
+        // straight arcs every few pixels. Include Mercator stretching at the
+        // poleward edge and the change in scale across the circle.
+        var extreme = Math.Abs(latitude) * Math.PI / 180 + radius;
+        if (extreme >= 85.0511287798066 * Math.PI / 180)
+            return WaveSegmentCounts[^1];
+        var (sin, cos) = Math.SinCos(extreme);
+        var projected = radius / cos;
+        var curvature = pixelsPerMeter * EarthRadiusMeters * projected * (1 + sin * projected);
+        // Linear interpolation error <= max |p''| * (2 pi / n)^2 / 8.
+        var requiredSquared = curvature * (Math.PI * Math.PI / (2 * MaximumWaveChordError));
+        foreach (var count in WaveSegmentCounts)
+            if (count * count >= requiredSquared)
+                return count;
+        return WaveSegmentCounts[^1];
+    }
+
+    private static Geometry CreateWaveGeometry(
         WavePathState state,
         double angularDistance,
-        double innerDistance)
+        double innerDistance,
+        int segmentCount,
+        double halfWidth)
     {
         var earthquake = state.Earthquake;
         var latitude1 = earthquake.Latitude * Math.PI / 180;
@@ -1744,20 +1924,6 @@ public sealed class MapCanvas : Control, IDisposable
         var outer = Math.SinCos(angularDistance);
         var hasFade = !state.IsPWave && innerDistance < angularDistance;
         var inner = hasFade ? Math.SinCos(innerDistance) : default;
-        var radiusPixels = EarthRadiusKm * 1000 * angularDistance *
-                           _renderWorldPixelSize / VectorTileCache.WorldWidth * _renderTileScale /
-                           Math.Max(0.01, Math.Abs(cosLatitude1));
-        var requiredSegments = (int)Math.Ceiling(2 * Math.PI * radiusPixels / MaximumWaveSegmentPixels);
-        var segmentCount = WaveSegmentCounts[^1];
-        foreach (var supportedCount in WaveSegmentCounts)
-        {
-            if (supportedCount >= requiredSegments)
-            {
-                segmentCount = supportedCount;
-                break;
-            }
-        }
-
         var bearingStride = WaveBearings.Length / segmentCount;
         var geometry = new StreamGeometry();
         if (hasFade && state.Fade?.Segments != segmentCount)
@@ -1777,6 +1943,9 @@ public sealed class MapCanvas : Control, IDisposable
 
         using (var path = geometry.Open())
         {
+            Span<Point> inside = halfWidth > 0 ? stackalloc Point[segmentCount] : [];
+            if (halfWidth > 0)
+                path.SetFillRule(FillRule.EvenOdd);
             var center = hasFade && innerDistance == 0 ? Project(WaveBearings[0], inner) : default;
             for (var index = 0; index < segmentCount; index++)
             {
@@ -1784,9 +1953,19 @@ public sealed class MapCanvas : Control, IDisposable
                 var point = Project(bearing, outer);
                 if (hasFade)
                     state.Fade!.SetPair(index, point, innerDistance == 0 ? center : Project(bearing, inner));
+                if (halfWidth > 0)
+                {
+                    // The projected radial derivative is normal to the ring
+                    // (Mercator is conformal). Its common scale cancels out.
+                    var radial = new Vector(cosLatitude1 * bearing.Sin,
+                        cosLatitude1 * outer.Cos * bearing.Cos - sinLatitude1 * outer.Sin);
+                    var offset = radial * (halfWidth / radial.Length);
+                    inside[index] = point - offset;
+                    point += offset;
+                }
                 if (index == 0)
                 {
-                    path.BeginFigure(point, false);
+                    path.BeginFigure(point, halfWidth > 0);
                 }
                 else
                 {
@@ -1795,6 +1974,13 @@ public sealed class MapCanvas : Control, IDisposable
             }
 
             path.EndFigure(true);
+            if (halfWidth > 0)
+            {
+                path.BeginFigure(inside[0], true);
+                for (int i = segmentCount - 1; i > 0; i--)
+                    path.LineTo(inside[i]);
+                path.EndFigure(true);
+            }
         }
 
         return geometry;
@@ -1961,6 +2147,8 @@ public sealed class MapCanvas : Control, IDisposable
     {
         public ShakingDuration Duration { get; } = IsPWave ? default : new ShakingDuration(Earthquake);
         public SWaveFade? Fade { get; set; }
+        public int Segments { get; set; }
+        public double HalfWidth { get; set; }
         public double LastInnerDistance { get; set; }
         public Geometry? Geometry { get; set; }
         public double LastAngularDistance { get; set; }

@@ -64,7 +64,7 @@ public partial class EarthquakeCard : UserControl
     internal void ShowAlert(AppSettings settings, Earthquake quake, (IntensityRegionScale Scale, int Band)? simulation)
     {
         var jp = quake.Source == EarthquakeSource.Jma;
-        var headline = jp
+        var headline = quake.Source == EarthquakeSource.Cenc ? Strings.CencAlertTitle : jp
             ? quake.IsWarning ? Strings.JapanWarning : Strings.JapanAdvisory
             : quake.IsWarning ? Strings.Warning : Strings.Advisory;
         var report = quake.IsFinal
@@ -135,6 +135,8 @@ public partial class EarthquakeCard : UserControl
         ReportNumber.Text = report;
         SourceName.Text = source switch
         {
+            EarthquakeSource.Jma when settings.Fictional => Strings.FictionalJma,
+            EarthquakeSource.Cenc when settings.Fictional => Strings.FictionalCenc,
             EarthquakeSource.Jma => settings.ShowJmaSource ? Strings.JmaSource : "",
             EarthquakeSource.Cenc => settings.ShowCencSource ? Strings.CencSource : "",
             EarthquakeSource.Simulation => Strings.SimulationBadge,

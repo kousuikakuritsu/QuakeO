@@ -8,6 +8,11 @@ using QuakeO.Services;
 namespace QuakeO.Configuration;
 
 internal enum StationStyle { Mix, Nied, Srev }
+internal enum RunMode { Normal, Replay, Fictional }
+internal sealed record NhkTickerSettings(bool Enabled = true, double PageSeconds = 4, int MinimumBand = 3, int PlayCount = 1)
+{
+    internal static int ReadMinimumBand(object? value) => Shindo.ConfiguredBand(value) is int band && band > 0 ? band : 3;
+}
 
 public sealed class AppSettings
 {
@@ -30,6 +35,7 @@ public sealed class AppSettings
     public double CenterLongitude { get; private init; } = 113.74282;
     public double Zoom { get; private init; } = 3;
     public double EarthquakeZoom { get; private init; } = 30;
+    public bool PreferAffectedLand { get; private init; } = true;
     public bool SimulationEnabled { get; private init; } = true;
     public string SimulationTitle { get; private init; } = Strings.SimulationDefaultTitle;
     public bool SimulationIsWarning { get; private init; } = true;
@@ -44,6 +50,7 @@ public sealed class AppSettings
     public bool ShowFps { get; private init; }
     public int TsunamiMaxRows { get; private init; } = 12;
     public double TsunamiPageSeconds { get; private init; } = 5;
+    internal NhkTickerSettings NhkTicker { get; private init; } = new();
     internal const double DefaultHistoryLatestScale = 1.2;
     public double HistoryLatestScale { get; private init; } = DefaultHistoryLatestScale;
     public int HistorySlideInMs { get; private init; } = 200;
@@ -89,22 +96,49 @@ public sealed class AppSettings
     internal TsunamiFlash TsunamiFlash { get; private init; } = new();
     public string WolfxWebSocketUrl { get; private init; } = "wss://ws-api.wolfx.jp/all_eew";
     public bool WolfxReplyToHeartbeat { get; private init; }
-    public bool WolfxReplay { get; private init; }
+    internal RunMode Mode { get; private init; }
+    public bool WolfxReplay => Mode == RunMode.Replay;
+    public bool Fictional => Mode == RunMode.Fictional;
     public bool JmaFlashEnabled { get; private init; } = true;
     internal StationStyle KyoshinStyle { get; private init; }
+    public bool KyoshinShowShindo { get; private init; } = true;
     public bool KyoshinMonitorEnabled { get; private init; } = true;
     public bool WolfxValidateAlertTime { get; private init; } = true;
     public double WolfxMaxAlertAgeSeconds { get; private init; } = 300;
+
+    internal static string CacheDirectory
+    {
+        get
+        {
+            var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (OperatingSystem.IsLinux())
+            {
+                root = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+                if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root))
+                    root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
+            }
+            return Path.Combine(root, "QuakeO");
+        }
+    }
 
     public static AppSettings Load(string baseDirectory)
     {
         var path = Path.Combine(baseDirectory, "config.toml");
 #if QUAKEO_BUNDLE
-        // The extracted assets change directory on upgrades. Keep user settings beside the executable.
+        // System installations have a read-only executable directory. Keep portable builds self-contained.
         if (baseDirectory == AppContext.BaseDirectory && Environment.ProcessPath is { } executable)
         {
             var template = path;
-            path = Path.Combine(Path.GetDirectoryName(executable)!, "config.toml");
+            var directory = Path.GetDirectoryName(executable)!;
+            if (OperatingSystem.IsLinux() && (executable.StartsWith("/usr/", StringComparison.Ordinal) ||
+                executable.StartsWith("/opt/", StringComparison.Ordinal)))
+            {
+                var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+                if (string.IsNullOrEmpty(config) || !Path.IsPathFullyQualified(config))
+                    config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+                directory = Directory.CreateDirectory(Path.Combine(config, "QuakeO")).FullName;
+            }
+            path = Path.Combine(directory, "config.toml");
             if (!File.Exists(path) && File.Exists(template))
                 File.Copy(template, path);
         }
@@ -142,13 +176,23 @@ public sealed class AppSettings
         var colors = Section(root, "colors");
         var wave = Section(root, "wave");
         var display = Section(root, "display");
+        var ticker = Section(root, "nhk_ticker");
+        ticker.TryGetValue("minimum_shindo", out var minimumShindo);
         var intensity = Section(root, "intensity");
         var simulation = Section(root, "simulation");
         var alerts = Section(root, "alerts");
         var wolfx = Section(root, "wolfx");
         var flash = Section(root, "tsunami_flash");
         var stations = Section(root, "kyoshin_monitor");
-        var replay = GetBool(wolfx, "replay", false);
+        var mode = ReadMode(root);
+
+        double SourceParameter(string key, double fallback, double maximum = double.MaxValue)
+        {
+            var value = GetDouble(simulation, key, fallback);
+            if (!double.IsFinite(value))
+                return fallback;
+            return mode == RunMode.Fictional ? value : Math.Clamp(value, 0, maximum);
+        }
 
         var geoJsonDirectory = GetString(
             map,
@@ -185,19 +229,7 @@ public sealed class AppSettings
         var tileCacheDirectory = GetString(map, "tile_cache_directory", string.Empty);
         if (string.IsNullOrWhiteSpace(tileCacheDirectory))
         {
-            var localCacheDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (OperatingSystem.IsLinux())
-            {
-                localCacheDirectory = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-                if (string.IsNullOrWhiteSpace(localCacheDirectory))
-                {
-                    localCacheDirectory = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                        ".cache");
-                }
-            }
-
-            tileCacheDirectory = Path.Combine(localCacheDirectory, "QuakeO", "MapTiles");
+            tileCacheDirectory = Path.Combine(CacheDirectory, "MapTiles");
         }
         else if (!Path.IsPathRooted(tileCacheDirectory))
         {
@@ -226,13 +258,14 @@ public sealed class AppSettings
             CenterLongitude = GetDouble(map, "center_longitude", 113.74282),
             Zoom = Math.Clamp(GetDouble(map, "zoom", 3), 0.1, 10),
             EarthquakeZoom = Math.Clamp(GetDouble(map, "earthquake_zoom", 30), 0.1, 60),
+            PreferAffectedLand = GetBool(map, "prefer_affected_land", true),
             SimulationEnabled = GetBool(simulation, "enabled", true),
             SimulationTitle = GetString(simulation, "title", Strings.SimulationDefaultTitle),
             SimulationIsWarning = GetBool(simulation, "is_warning", true),
             SimulationIsFinal = GetBool(simulation, "is_final", false),
             SimulationSerial = GetInteger(simulation, "serial", 1),
-            SimulationMagnitude = Math.Clamp(GetDouble(simulation, "magnitude", 5.8), 0, 10),
-            SimulationDepthKm = Math.Max(0, GetDouble(simulation, "depth_km", 10)),
+            SimulationMagnitude = SourceParameter("magnitude", 5.8, 10),
+            SimulationDepthKm = SourceParameter("depth_km", 10),
             SimulationLatitude = Math.Clamp(GetDouble(simulation, "latitude", 34.6937), -90, 90),
             SimulationLongitude = Math.Clamp(GetDouble(simulation, "longitude", 135.5023), -180, 180),
             SimulationElapsedSeconds = Math.Max(0, GetDouble(simulation, "elapsed_seconds", 0)),
@@ -240,6 +273,9 @@ public sealed class AppSettings
             ShowFps = GetBool(display, "show_fps", false),
             TsunamiMaxRows = Math.Max(2, GetInteger(display, "tsunami_max_rows", 12) ?? 12),
             TsunamiPageSeconds = GetDuration(display, "tsunami_page_seconds", 5),
+            NhkTicker = new NhkTickerSettings(GetBool(ticker, "enabled", true),
+                GetDuration(ticker, "page_seconds", 4),
+                NhkTickerSettings.ReadMinimumBand(minimumShindo), GetInteger(ticker, "play_count", 1) ?? 1),
             HistoryLatestScale = GetHistoryLatestScale(display),
             HistorySlideInMs = GetMilliseconds(display, "history_slide_in_ms", 200),
             HistorySlideOutMs = GetMilliseconds(display, "history_slide_out_ms", 200),
@@ -294,8 +330,8 @@ public sealed class AppSettings
                 12),
             Intensity1 = GetColor(colors, "china_intensity_1", "#9F9F9F"),
             Intensity3 = GetColor(colors, "china_intensity_3", "#5FCFFF"),
-            WolfxEnabled = GetBool(wolfx, "enabled", true),
-            JmaTsunamiEnabled = GetBool(wolfx, "jma_tsunami_enabled", true),
+            WolfxEnabled = mode != RunMode.Fictional && GetBool(wolfx, "enabled", true),
+            JmaTsunamiEnabled = mode != RunMode.Fictional && GetBool(wolfx, "jma_tsunami_enabled", true),
             ShowTsunamiForecast = GetBool(wolfx, "show_tsunami_forecast", false),
             TsunamiFlash = new TsunamiFlash(
                 GetMilliseconds(flash, "fade_in_ms", 100),
@@ -307,16 +343,17 @@ public sealed class AppSettings
                 "websocket_url",
                 "wss://ws-api.wolfx.jp/all_eew").Trim(),
             WolfxReplyToHeartbeat = GetBool(wolfx, "reply_to_heartbeat", false),
-            WolfxReplay = replay,
-            JmaFlashEnabled = !replay && GetBool(Section(root, "jma_flash"), "enabled", true),
-            KyoshinMonitorEnabled = !replay && GetBool(stations, "enabled", true),
+            Mode = mode,
+            JmaFlashEnabled = mode == RunMode.Normal && GetBool(Section(root, "jma_flash"), "enabled", true),
+            KyoshinMonitorEnabled = mode == RunMode.Normal && GetBool(stations, "enabled", true),
+            KyoshinShowShindo = GetBool(stations, "show_shindo", true),
             KyoshinStyle = GetString(stations, "style", "mix").Trim().ToLowerInvariant() switch
             {
                 "nied" => StationStyle.Nied,
                 "srev" => StationStyle.Srev,
                 _ => StationStyle.Mix
             },
-            WolfxValidateAlertTime = !replay && GetBool(wolfx, "validate_alert_time", true),
+            WolfxValidateAlertTime = mode == RunMode.Normal && GetBool(wolfx, "validate_alert_time", true),
             WolfxMaxAlertAgeSeconds = Math.Clamp(
                 GetDouble(wolfx, "max_alert_age_seconds", 300),
                 1,
@@ -375,6 +412,15 @@ public sealed class AppSettings
 
     private Color WithOverlayOpacity(Color color) => Color.FromArgb(
         (byte)Math.Round(color.A * IntensityOverlayOpacity), color.R, color.G, color.B);
+
+    internal static RunMode ReadMode(TomlTable root) =>
+        GetString(Section(root, "app"), "mode", "").Trim().ToLowerInvariant() switch
+        {
+            "fictional" => RunMode.Fictional,
+            "replay" => RunMode.Replay,
+            "" when GetBool(Section(root, "wolfx"), "replay", false) => RunMode.Replay,
+            _ => RunMode.Normal
+        };
 
     private static TomlTable Section(TomlTable root, string name)
         => root.TryGetValue(name, out var value) && value is TomlTable section
@@ -462,6 +508,8 @@ public sealed class AppSettings
 
     internal const string DefaultToml = """
         [app]
+        # normal, replay (Wolfx clock), fictional (offline simulated stations). Restart to apply.
+        mode = "normal"
         fullscreen = true
         # Start QuakeO at user login. Manual launches always open the window normally.
         auto_start = false
@@ -498,6 +546,15 @@ public sealed class AppSettings
         show_jma_source = true
         show_cenc_source = true
 
+        [nhk_ticker]
+        enabled = true
+        # Total automatic passes per bulletin, including the first (minimum 1).
+        play_count = 1
+        # Seconds per page, including the headline and hypocenter (1-300).
+        page_seconds = 4.0
+        # Inclusive observed shindo threshold: 1-4, "5-", "5+", "6-", "6+", 7.
+        minimum_shindo = 3
+
         [location]
         # Enable the marker and local S-wave alerts after setting both coordinates.
         enabled = false
@@ -527,6 +584,8 @@ public sealed class AppSettings
         center_longitude = 113.74282
         zoom = 3.0
         earthquake_zoom = 30.0
+        # Bias alert cameras toward land with estimated shaking, keeping the epicenter visible.
+        prefer_affected_land = true
 
         [colors]
         ocean = "#071521"
@@ -577,6 +636,8 @@ public sealed class AppSettings
         enabled = true
         # Station style: mix, nied, srev
         style = "mix"
+        # Show numbered station markers for shindo 1 and above at map zoom level 4 or higher.
+        show_shindo = true
 
         [jma_flash]
         # Check JMA directly for VXSE51 every 15 seconds. Always off during replay.
@@ -590,8 +651,6 @@ public sealed class AppSettings
         show_tsunami_forecast = false
         websocket_url = "wss://ws-api.wolfx.jp/all_eew"
         reply_to_heartbeat = false
-        # Sync to each bulletin issue time and advance at 1x between pushes. Overrides validate_alert_time.
-        replay = false
         # Applies to JMA and CENC WebSocket EEW reports outside replay mode.
         validate_alert_time = true
         # Outside replay, limit validated EEW reports and initial earthquake information by age.
@@ -603,6 +662,7 @@ public sealed class AppSettings
         is_warning = true
         is_final = false
         serial = 1
+        # Fictional mode accepts any finite magnitude and depth for the hidden source.
         magnitude = 5.8
         depth_km = 10.0
         latitude = 34.6937

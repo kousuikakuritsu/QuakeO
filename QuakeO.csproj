@@ -3,6 +3,7 @@
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
         <TargetFramework>net11.0</TargetFramework>
+        <Version>1.1.0</Version>
         <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
@@ -77,6 +78,10 @@
         <Compile Remove="Calibration/**/*.cs" />
         <InternalsVisibleTo Include="QuakeO.Replay" />
     </ItemGroup>
+
+    <!-- Rider invokes Compile without Build. Let ResGen generate and register Strings.g.cs there too. -->
+    <Target Name="PrepareDesignTimeResources" BeforeTargets="CoreCompile"
+            Condition="'$(DesignTimeBuild)' == 'true'" DependsOnTargets="PrepareResources" />
 
     <!-- Only the local Debug output knows where the editable project configuration lives. -->
     <Target Name="WriteDevelopmentDirectory" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">

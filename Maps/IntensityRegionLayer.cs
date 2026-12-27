@@ -12,7 +12,7 @@ public enum IntensityRegionScale
     TaiwanCwa
 }
 
-public sealed class IntensityRegionLayer
+public sealed partial class IntensityRegionLayer
 {
     private const double EarthRadiusMeters = 6378137;
     private const double EarthRadiusKm = 6371.0088;
@@ -23,6 +23,7 @@ public sealed class IntensityRegionLayer
     private const double InterfaceRuptureAreaIntercept = -3.476;
     private const double InterfaceRuptureAreaMagnitudeSlope = 0.952;
     private const int MaximumCachedEpicenters = 8;
+    private const int CityStroke = -1;
 
     private AppSettings _settings;
     private readonly ProjectedRegion[] _regions;
@@ -41,6 +42,9 @@ public sealed class IntensityRegionLayer
     private readonly Dictionary<RenderBandKey, int> _groupIndices = [];
     private readonly List<List<ProjectedPolygon>> _groupBuffers = [];
     private readonly RenderBand[] _outlines;
+    private readonly Dictionary<int, RenderBand[]> _cityOutlines = [];
+    private readonly Pen _cityHalo = new(new SolidColorBrush(Color.FromArgb(185, 12, 23, 34)), 1, lineJoin: PenLineJoin.Round);
+    private readonly Pen _cityPen = new(new SolidColorBrush(Color.FromArgb(205, 226, 238, 247)), 1, lineJoin: PenLineJoin.Round);
     private readonly Pen _outlineHalo = new(new SolidColorBrush(Color.FromArgb(205, 12, 23, 34)), 1, lineJoin: PenLineJoin.Round);
     private readonly Pen _outlinePen = new(new SolidColorBrush(Color.FromArgb(235, 245, 250, 255)), 1, lineJoin: PenLineJoin.Round);
 
@@ -67,6 +71,14 @@ public sealed class IntensityRegionLayer
         var outlines = boundaries?.Select(feature => new ProjectedPolygon(ProjectRings(feature.Rings)))
             ?? (scale == IntensityRegionScale.TaiwanCwa ? _regions.SelectMany(r => r.Polygons) : []);
         _outlines = GroupPolygons(outlines.Select(p => new PolygonForecast(0, p)));
+        if (scale == IntensityRegionScale.ChinaMacroseismic)
+        {
+            foreach (var province in regions.Where(r => r.CityEdges.Count > 0).GroupBy(r => ProvinceOf(r.Code)))
+            {
+                _cityOutlines[province.Key] = GroupPolygons(province.SelectMany(r => r.CityEdges)
+                    .Select(arc => new PolygonForecast(CityStroke, new ProjectedPolygon([ProjectRing(arc)]))));
+            }
+        }
         ForecastSummary = GetLoadedSummary();
     }
 
@@ -87,6 +99,7 @@ public sealed class IntensityRegionLayer
     internal int BandCount => _renderBands.Length;
     internal IntensityRegionScale Scale => _scale;
     internal (double NearestKm, int Band) GetEventPeak(int index) => _activeForecasts[index].Peak;
+    internal LandFocus GetLandFocus(Earthquake quake) => GetForecast(quake).Land;
     internal ReadOnlySpan<byte> MergedBands => _mergedBands;
 
     internal (double Latitude, double Longitude, double Zoom, string Areas)? GetFlashFocus(Size viewport)
@@ -98,7 +111,7 @@ public sealed class IntensityRegionLayer
         Rect? extent = null;
         foreach (var band in _renderBands)
         {
-            if (band.Key.Band == 0)
+            if (band.Key.Band <= 0)
                 continue;
             var box = new Rect(band.MinX, band.MinY, band.MaxX - band.MinX, band.MaxY - band.MinY);
             extent = extent?.Union(box) ?? box;
@@ -123,14 +136,15 @@ public sealed class IntensityRegionLayer
     {
         var x = longitude * Math.PI / 180 * EarthRadiusMeters;
         var y = HalfWorld - MapCanvas.GetWorldPixelY(latitude, WorldWidth);
-        var scale = Math.Max(0.01, Math.Cos(latitude * Math.PI / 180)) * EarthRadiusMeters;
+        var scale = Math.Max(0.01, Math.Cos(latitude * Math.PI / 180));
         for (var i = 0; i < _regions.Length; i++)
         {
             foreach (var polygon in _regions[i].Polygons)
             {
-                if (x < polygon.MinX || x > polygon.MaxX || y < polygon.MinY || y > polygon.MaxY)
+                var localX = polygon.NearestWorldX(x);
+                if (localX < polygon.MinX || localX > polygon.MaxX || y < polygon.MinY || y > polygon.MaxY)
                     continue;
-                if (GetDistanceToRegionKm(latitude, longitude, scale, _regions[i]) == 0)
+                if (GetDistanceToRegionKm(latitude, x, scale, _regions[i]) == 0)
                     return i;
                 break;
             }
@@ -144,7 +158,7 @@ public sealed class IntensityRegionLayer
             return 0;
         var source = PrepareAttenuation(quake);
         // The China map's minimum visible band should not suppress a local notification.
-        return EstimateIntensityBand(source, distanceKm, regionIndex, minimumIntensity: 1);
+        return EstimateIntensityBand(source, distanceKm, regionIndex, atPoint: true);
     }
 
     public double? GetMaximumAffectedRegionDistanceKm(Earthquake earthquake)
@@ -171,6 +185,10 @@ public sealed class IntensityRegionLayer
         var peak = 0;
         var nearest = double.PositiveInfinity;
         var maximum = 0d;
+        var land = new LandFocus();
+        var origin = new Point(earthquake.Longitude / 360 * WorldWidth,
+            HalfWorld - MapCanvas.GetWorldPixelY(earthquake.Latitude, WorldWidth));
+        var groundScale = Math.Cos(earthquake.Latitude * Math.PI / 180);
         for (var i = 0; i < bands.Length; i++)
         {
             var distance = distances.Nearest[i];
@@ -181,9 +199,15 @@ public sealed class IntensityRegionLayer
             bands[i] = (byte)band;
             peak = Math.Max(peak, band);
             maximum = Math.Max(maximum, distances.FarthestKm(i, _regions[i]));
+            // Approximate the shared legend ranks so a Chinese county and a Japanese
+            // or Taiwanese region of comparable shaking have comparable weights.
+            var rank = _scale == IntensityRegionScale.ChinaMacroseismic
+                ? Math.Max(1, band - 2) : band;
+            foreach (var polygon in _regions[i].Polygons)
+                land.Add(polygon.Center - origin, polygon.Area, rank, groundScale);
         }
 
-        var result = new EventForecast(key, bands, (nearest, peak), maximum);
+        var result = new EventForecast(key, bands, (nearest, peak), maximum, land);
         if (_recentForecasts.Count == MaximumCachedEpicenters)
             _recentForecasts.Dequeue();
         _recentForecasts.Enqueue(result);
@@ -194,7 +218,7 @@ public sealed class IntensityRegionLayer
         => SetEarthquakes([earthquake]);
 
     public void SetEarthquakes(IReadOnlyList<Earthquake> earthquakes,
-        IReadOnlyDictionary<string, byte>? observations = null)
+        IReadOnlyDictionary<string, byte>? observations = null, Earthquake? bulletinEstimate = null)
     {
         var hadEvents = _activeForecasts.Length > 0;
         var next = earthquakes.Count == 0 ? Array.Empty<EventForecast>() : new EventForecast[earthquakes.Count];
@@ -202,7 +226,7 @@ public sealed class IntensityRegionLayer
         for (var i = 0; i < next.Length; i++)
         {
             var forecast = next[i] = GetForecast(earthquakes[i]);
-            if (observations is null && forecast.Peak.Band > 0)
+            if (observations is null && bulletinEstimate is null && forecast.Peak.Band > 0)
                 System.Numerics.Tensors.TensorPrimitives.Max<byte>(forecast.Bands, _nextBands, _nextBands);
         }
 
@@ -213,6 +237,11 @@ public sealed class IntensityRegionLayer
             for (var i = 0; i < _regions.Length; i++)
                 _nextBands[i] = observations.GetValueOrDefault(_regions[i].Code);
         }
+        else if (bulletinEstimate is not null)
+        {
+            // Keep the EEW peak indices intact while the bulletin owns the map.
+            GetForecast(bulletinEstimate).Bands.AsSpan().CopyTo(_nextBands);
+        }
 
         // A reorder or a weaker event may change card peaks without changing any map pixel.
         _activeForecasts = next;
@@ -221,11 +250,24 @@ public sealed class IntensityRegionLayer
         {
             _previousFills.Clear();
             foreach (var band in _renderBands)
-                if (band.Key.Band != 0)
+                if (band.Key.Band > 0)
                     _previousFills.Add(band.Key, band);
             var fills = GroupPolygons(EnumerateFills(_nextBands));
             _previousFills.Clear();
             var bands = new List<RenderBand>(fills);
+            if (_cityOutlines.Count > 0 && fills.Length > 0)
+            {
+                // Use the union of visible forecasts. Bounding boxes would also
+                // light up neighboring provinces that have no shaded counties.
+                Span<bool> affected = stackalloc bool[100];
+                affected.Clear();
+                for (var i = 0; i < _nextBands.Length; i++)
+                    if (_nextBands[i] > 0)
+                        affected[_regions[i].Province] = true;
+                foreach (var (province, edges) in _cityOutlines)
+                    if (affected[province])
+                        bands.AddRange(edges);
+            }
             foreach (var edge in _outlines)
             {
                 foreach (var fill in fills)
@@ -242,9 +284,11 @@ public sealed class IntensityRegionLayer
             (_mergedBands, _nextBands) = (_nextBands, _mergedBands);
         }
         if (observations is not null)
-            ForecastSummary = string.Format(Strings.ObservedJapan, _mergedBands.Count(b => b > 0));
+            ForecastSummary = observations.Count == 0 ? GetLoadedSummary() :
+                string.Format(_scale == IntensityRegionScale.ChinaMacroseismic ? Strings.ObservedChina : Strings.ObservedJapan,
+                    _mergedBands.Count(b => b > 0));
         else if (changed || hadEvents != (next.Length > 0) || _showingObservations)
-            ForecastSummary = next.Length == 0 ? GetLoadedSummary() : BuildSummary();
+            ForecastSummary = next.Length == 0 && bulletinEstimate is null ? GetLoadedSummary() : BuildSummary();
         _showingObservations = observations is not null;
     }
 
@@ -372,7 +416,14 @@ public sealed class IntensityRegionLayer
                 bounds.Width / 2 + (worldOffsetX - centerX) * pixelsPerMeter,
                 bounds.Height / 2 + centerY * pixelsPerMeter)))
             {
-                if (band.Key.Band == 0)
+                if (band.Key.Band == CityStroke)
+                {
+                    _cityHalo.Thickness = 1.8 / pixelsPerMeter;
+                    _cityPen.Thickness = 0.8 / pixelsPerMeter;
+                    context.DrawGeometry(null, _cityHalo, band.Geometry);
+                    context.DrawGeometry(null, _cityPen, band.Geometry);
+                }
+                else if (band.Key.Band == 0)
                 {
                     // Compensate for the world transform to keep line widths in DIPs.
                     // A one-device-pixel halo uses the fast hairline path for a temporary preview.
@@ -410,7 +461,7 @@ public sealed class IntensityRegionLayer
         return right >= 0 && left <= bounds.Width && bottom >= 0 && top <= bounds.Height;
     }
 
-    private static Geometry CreateGeometry(IReadOnlyList<ProjectedPolygon> polygons)
+    private static Geometry CreateGeometry(IReadOnlyList<ProjectedPolygon> polygons, bool closed)
     {
         // One path per visible band keeps holes and shared boundaries under the same fill rule.
         var geometry = new StreamGeometry();
@@ -421,13 +472,13 @@ public sealed class IntensityRegionLayer
             foreach (var ring in polygon.Rings)
             {
                 var points = ring.Points;
-                path.BeginFigure(new Point(points[0].X, points[0].Y), true);
+                path.BeginFigure(new Point(points[0].X, points[0].Y), closed);
                 for (var index = 1; index < points.Length; index++)
                 {
                     path.LineTo(new Point(points[index].X, points[index].Y));
                 }
 
-                path.EndFigure(true);
+                path.EndFigure(closed);
             }
         }
 
@@ -437,7 +488,7 @@ public sealed class IntensityRegionLayer
     private static ProjectedRegion? ProjectRegion(SeismicRegion region)
     {
         var polygons = region.Polygons
-            .Select(polygon => new ProjectedPolygon(ProjectRings(polygon.Rings)))
+            .Select(polygon => new ProjectedPolygon(ProjectRings(polygon.Rings), measureLand: true))
             .Where(polygon => polygon.Rings.Length > 0)
             .ToArray();
         if (polygons.Length == 0)
@@ -508,7 +559,6 @@ public sealed class IntensityRegionLayer
             points[index] = new ProjectedPoint(
                 x,
                 y,
-                longitude,
                 latitude,
                 Math.Sin(latitudeRadians),
                 Math.Cos(latitudeRadians),
@@ -523,12 +573,28 @@ public sealed class IntensityRegionLayer
     internal readonly record struct Attenuation(
         double DepthKm, double RadiusCorrectionKm, double SaturationKm, double LogAmplitude,
         IntensityCalibration.JapanSource Japan, IntensityCalibration.ChinaSource China,
-        TaiwanIntensity.Source Taiwan = default);
+        TaiwanIntensity.Source Taiwan = default)
+    {
+        internal double HypocentralKm(double epicentralKm)
+        {
+            var horizontal = Math.Max(0, epicentralKm - RadiusCorrectionKm);
+            return Math.Sqrt(horizontal * horizontal + DepthKm * DepthKm);
+        }
 
-    internal Attenuation PrepareAttenuation(Earthquake earthquake)
+        internal double LogPgv(double epicentralKm) => LogPgvAtDistance(HypocentralKm(epicentralKm));
+
+        internal double LogPgvAtDistance(double distance) =>
+            LogAmplitude - Math.Log10(distance + SaturationKm) - 0.002 * distance;
+    }
+
+    internal Attenuation PrepareAttenuation(Earthquake earthquake, bool virtualSource = false)
     {
         var depthKm = Math.Max(0, earthquake.DepthKm);
-        var magnitude = Math.Clamp(earthquake.Magnitude, 0, 10);
+        // The hidden F9 source drives the virtual instruments. Agency reports
+        // (including the location solver's estimates) keep their usual bounds.
+        var magnitude = virtualSource
+            ? earthquake.Magnitude
+            : Math.Clamp(earthquake.Magnitude, 0, 10);
         if (_scale == IntensityRegionScale.TaiwanCwa)
         {
             return new Attenuation(depthKm, 0, 0, 0, default, default, TaiwanIntensity.Prepare(magnitude));
@@ -545,12 +611,19 @@ public sealed class IntensityRegionLayer
         // for extrapolation: floor the source term at 3 km for shallow small events
         // and stop increasing the depth bonus beyond 100 km. Neither is a fitted coefficient.
         var saturationKm = Math.Max(3, 0.0028 * Math.Pow(10, 0.5 * magnitude));
-        var logAmplitude = 0.58 * magnitude + 0.0038 * Math.Min(depthKm, 100) -
+        var depthGain = 0.0038 * Math.Min(depthKm, 100);
+        var logAmplitude = 0.58 * magnitude + depthGain -
                            1.29 + Math.Log10(_settings.IntensitySiteAmplification);
+        if (double.IsPositiveInfinity(saturationKm))
+        {
+            // Keep log(amplitude / saturation) finite when 10^(M/2) overflows.
+            saturationKm = double.MaxValue;
+            logAmplitude -= 0.5 * magnitude + Math.Log10(0.0028) - Math.Log10(saturationKm);
+        }
         var china = _scale == IntensityRegionScale.ChinaMacroseismic
             ? IntensityCalibration.PrepareChina(magnitude, depthKm,
                 logAmplitude - Math.Log10(depthKm + saturationKm) - 0.002 * depthKm,
-                _settings.ChinaIntensityBias)
+                logAmplitude - depthGain - Math.Log10(saturationKm), _settings.ChinaIntensityBias)
             : default;
         var japan = _scale == IntensityRegionScale.JapanShindo
             ? IntensityCalibration.PrepareJapan(magnitude, depthKm, earthquake.Latitude, earthquake.Longitude)
@@ -559,17 +632,15 @@ public sealed class IntensityRegionLayer
     }
 
     internal int EstimateIntensityBand(in Attenuation source, double epicentralDistanceKm, int regionIndex,
-        int? minimumIntensity = null)
+        bool atPoint = false)
     {
-        var horizontalKm = Math.Max(0, epicentralDistanceKm - source.RadiusCorrectionKm);
-        var distanceKm = Math.Sqrt(horizontalKm * horizontalKm + source.DepthKm * source.DepthKm);
+        var distanceKm = source.HypocentralKm(epicentralDistanceKm);
         if (_scale == IntensityRegionScale.TaiwanCwa)
         {
             return TaiwanIntensity.Estimate(source.Taiwan, distanceKm);
         }
 
-        var logPgv = source.LogAmplitude - Math.Log10(distanceKm + source.SaturationKm) -
-                     0.002 * distanceKm;
+        var logPgv = source.LogPgvAtDistance(distanceKm);
         if (!double.IsFinite(logPgv))
         {
             return 0;
@@ -577,13 +648,12 @@ public sealed class IntensityRegionLayer
 
         if (_scale == IntensityRegionScale.ChinaMacroseismic)
         {
-            return EstimateChinaIntensity(logPgv, source.China, epicentralDistanceKm,
-                minimumIntensity ?? _settings.ChinaMinimumIntensity);
+            return EstimateChinaIntensity(logPgv, source.China, epicentralDistanceKm, atPoint);
         }
 
         var baseline = IntensityCalibration.Shindo(logPgv, source.Japan.Weight);
         var calibrated = IntensityCalibration.CorrectJapan(
-            source, _regions[regionIndex].JapanOffsets, baseline, epicentralDistanceKm, distanceKm);
+            source, regionIndex < 0 ? default : _regions[regionIndex].JapanOffsets, baseline, epicentralDistanceKm, distanceKm, atPoint);
         return EstimateShindoBand(calibrated);
     }
 
@@ -604,21 +674,19 @@ public sealed class IntensityRegionLayer
         };
     }
 
-    private int EstimateChinaIntensity(double logPgv, IntensityCalibration.ChinaSource source, double epicentralKm,
-        int minimumIntensity)
+    private int EstimateChinaIntensity(double logPgv, in IntensityCalibration.ChinaSource source, double epicentralKm,
+        bool atPoint)
     {
-        // Velocity component of GB/T 17742-2020, converting cm/s to m/s.
-        // Predicted PGV alone is a proxy, not the full observed PGA/PGV intensity.
-        var adjustedIntensity = IntensityCalibration.China(logPgv, _settings.ChinaIntensityBias, source, epicentralKm);
+        // A calibrated PGV proxy, not a measured PGA/PGV intensity.
+        var minimumIntensity = atPoint ? 1 : _settings.ChinaMinimumIntensity;
+        var adjustedIntensity = IntensityCalibration.China(logPgv, _settings.ChinaIntensityBias, source, epicentralKm,
+            atPoint);
         if (adjustedIntensity < minimumIntensity - 0.5)
         {
             return 0;
         }
 
-        return Math.Clamp(
-            (int)Math.Floor(adjustedIntensity + 0.5),
-            minimumIntensity,
-            12);
+        return (int)Math.Clamp(Math.Floor(adjustedIntensity + 0.5), minimumIntensity, 12);
     }
 
     private static double GetEquivalentInterfaceSourceRadiusKm(double magnitude)
@@ -627,7 +695,7 @@ public sealed class IntensityRegionLayer
         var ruptureAreaKm2 = Math.Pow(
             10,
             InterfaceRuptureAreaIntercept + InterfaceRuptureAreaMagnitudeSlope * magnitude);
-        return Math.Sqrt(ruptureAreaKm2 / Math.PI);
+        return Math.Sqrt(Math.Min(ruptureAreaKm2, double.MaxValue) / Math.PI);
     }
 
     internal double[] GetEpicenterDistances(Earthquake earthquake) => GetDistances(earthquake).Nearest;
@@ -641,14 +709,14 @@ public sealed class IntensityRegionLayer
         }
 
         var epicenterLatitude = earthquake.Latitude * Math.PI / 180;
-        var earthquakeLongitude = Math.IEEERemainder(earthquake.Longitude, 360);
-        var longitudeScale = Math.Max(0.01, Math.Cos(epicenterLatitude)) * EarthRadiusMeters;
+        var epicenterX = Math.IEEERemainder(earthquake.Longitude, 360) * Math.PI / 180 * EarthRadiusMeters;
+        var longitudeScale = Math.Max(0.01, Math.Cos(epicenterLatitude));
         var distances = new double[_regions.Length];
         void Measure(int index)
         {
             distances[index] = GetDistanceToRegionKm(
                 earthquake.Latitude,
-                earthquakeLongitude,
+                epicenterX,
                 longitudeScale,
                 _regions[index]);
         }
@@ -703,42 +771,60 @@ public sealed class IntensityRegionLayer
 
     private static double GetDistanceToRegionKm(
         double epicenterLatitude,
-        double earthquakeLongitude,
+        double epicenterX,
         double longitudeScale,
         ProjectedRegion region)
     {
         var minimumDistanceSquared = double.PositiveInfinity;
         foreach (var polygon in region.Polygons)
         {
+            // ProjectRing already unwraps the vertices. Wrap the epicenter once for
+            // the entire polygon so an opposite-meridian edge cannot cross the origin.
+            var localX = polygon.NearestWorldX(epicenterX);
             var containsOuterRing = false;
             var containsHole = false;
             for (var ringIndex = 0; ringIndex < polygon.Rings.Length; ringIndex++)
             {
-                var points = polygon.Rings[ringIndex].Points;
-                var previous = ToLocalPoint(
-                    points[^1],
-                    epicenterLatitude,
-                    earthquakeLongitude,
-                    longitudeScale);
+                var ring = polygon.Rings[ringIndex];
+                var points = ring.Points;
                 var containsOrigin = false;
-                for (var index = 0; index < points.Length; index++)
+                // A few actual vertices give a cheap upper bound even when the
+                // closest edge is near the end of a long coastline.
+                if (points.Length >= EdgesPerBlock * 4)
                 {
-                    var current = ToLocalPoint(
-                        points[index],
-                        epicenterLatitude,
-                        earthquakeLongitude,
-                        longitudeScale);
-                    if ((previous.Y > 0) != (current.Y > 0) &&
-                        0 < (current.X - previous.X) * -previous.Y /
-                        (current.Y - previous.Y) + previous.X)
+                    for (var i = 0; i < points.Length; i += EdgesPerBlock * 2)
                     {
-                        containsOrigin = !containsOrigin;
+                        var sample = ToLocalPoint(points[i], epicenterLatitude, localX, longitudeScale);
+                        minimumDistanceSquared = Math.Min(minimumDistanceSquared,
+                            sample.X * sample.X + sample.Y * sample.Y);
                     }
+                }
+                for (var start = 0; start < points.Length; start += EdgesPerBlock)
+                {
+                    // A distant block can still change the odd/even containment
+                    // test when the ray from the epicenter crosses it.
+                    if (ring.Blocks.Length != 0 && ring.Blocks[start / EdgesPerBlock]
+                        .CanSkip(localX, epicenterLatitude, longitudeScale, minimumDistanceSquared))
+                        continue;
 
-                    minimumDistanceSquared = Math.Min(
-                        minimumDistanceSquared,
-                        DistanceSquaredToSegment(previous, current));
-                    previous = current;
+                    var previous = ToLocalPoint(points[start == 0 ? points.Length - 1 : start - 1],
+                        epicenterLatitude, localX, longitudeScale);
+                    var end = Math.Min(points.Length, start + EdgesPerBlock);
+                    for (var index = start; index < end; index++)
+                    {
+                        var current = ToLocalPoint(points[index], epicenterLatitude, localX, longitudeScale);
+                        if ((previous.Y > 0) != (current.Y > 0) &&
+                            0 < (current.X - previous.X) * -previous.Y /
+                            (current.Y - previous.Y) + previous.X)
+                        {
+                            containsOrigin = !containsOrigin;
+                        }
+
+                        minimumDistanceSquared = Math.Min(
+                            minimumDistanceSquared,
+                            DistanceSquaredToSegment(previous, current));
+                        previous = current;
+                    }
                 }
 
                 if (ringIndex == 0)
@@ -789,25 +875,13 @@ public sealed class IntensityRegionLayer
     }
 
     private static LocalPoint ToLocalPoint(
-        ProjectedPoint point,
+        in ProjectedPoint point,
         double earthquakeLatitude,
-        double earthquakeLongitude,
+        double epicenterX,
         double longitudeScale)
-    {
-        var longitudeDifference = point.Longitude - earthquakeLongitude;
-        if (longitudeDifference > 180)
-        {
-            longitudeDifference -= 360;
-        }
-        else if (longitudeDifference < -180)
-        {
-            longitudeDifference += 360;
-        }
-
-        return new LocalPoint(
-            longitudeDifference * Math.PI / 180 * longitudeScale,
+        => new(
+            (point.X - epicenterX) * longitudeScale,
             (point.Latitude - earthquakeLatitude) * Math.PI / 180 * EarthRadiusMeters);
-    }
 
     private static double DistanceSquaredToSegment(LocalPoint first, LocalPoint second)
     {
@@ -856,17 +930,21 @@ public sealed class IntensityRegionLayer
     private string GetLoadedSummary()
         => string.Format(Strings.RegionsLoaded, GetForecastLabel(_scale), _regions.Length);
 
+    private static int ProvinceOf(string code) =>
+        code.Length == 6 && int.TryParse(code.AsSpan(0, 2), out var province) && province > 0 ? province : 0;
+
     private sealed record ProjectedRegion(
         string Code,
         string Name,
         ProjectedPolygon[] Polygons)
     {
         public JapanRegionOffsets JapanOffsets { get; } = JapanRegionOffsets.ForCode(Code);
+        public int Province { get; } = ProvinceOf(Code);
     }
 
     private sealed class ProjectedPolygon
     {
-        public ProjectedPolygon(ProjectedRing[] rings)
+        public ProjectedPolygon(ProjectedRing[] rings, bool measureLand = false)
         {
             Rings = rings;
             MinX = rings.Min(ring => ring.Points.Min(point => point.X));
@@ -875,8 +953,50 @@ public sealed class IntensityRegionLayer
             MaxY = rings.Max(ring => ring.Points.Max(point => point.Y));
             CellX = (int)Math.Floor(((MinX + MaxX) / 2) / RenderGridCellMeters);
             CellY = (int)Math.Floor(((MinY + MaxY) / 2) / RenderGridCellMeters);
+            if (measureLand)
+            {
+                foreach (var ring in rings)
+                    ring.IndexEdges();
+                (Center, Area) = MeasureLand(rings);
+            }
         }
 
+        // Shoelace moments relative to a nearby point avoid cancellation on tiny islands.
+        // Subtract holes independently of the source's winding convention.
+        private static (Point Center, double Area) MeasureLand(ProjectedRing[] rings)
+        {
+            var first = rings[0].Points[0];
+            var total = 0d;
+            var moment = default(Vector);
+            foreach (var ring in rings)
+            {
+                var area = 0d;
+                var sum = default(Vector);
+                var last = ring.Points[^1];
+                var a = new Vector(last.X - first.X, last.Y - first.Y);
+                foreach (var point in ring.Points)
+                {
+                    var b = new Vector(point.X - first.X, point.Y - first.Y);
+                    var cross = a.X * b.Y - b.X * a.Y;
+                    area += cross;
+                    sum += (a + b) * cross;
+                    a = b;
+                }
+                var sign = ring == rings[0] ? 1 : -1;
+                total += sign * Math.Abs(area);
+                moment += sum * (sign * Math.Sign(area));
+            }
+            if (total <= 0)
+                return default;
+            var center = new Point(first.X, first.Y) + moment / (3 * total);
+            var distortion = Math.Cosh(center.Y / EarthRadiusMeters);
+            return (center, total / (2 * distortion * distortion));
+        }
+
+        public Point Center { get; }
+        public double Area { get; }
+        public double NearestWorldX(double x) =>
+            x + Math.Round(((MinX + MaxX) / 2 - x) / WorldWidth) * WorldWidth;
         public int CellX { get; }
         public int CellY { get; }
         public ProjectedRing[] Rings { get; }
@@ -885,9 +1005,53 @@ public sealed class IntensityRegionLayer
         public double MinY { get; }
         public double MaxY { get; }
     }
-    private sealed record ProjectedRing(ProjectedPoint[] Points);
+    private const int EdgesPerBlock = 16;
+
+    private readonly record struct EdgeBounds(double MinX, double MaxX, double South, double North)
+    {
+        public bool CanSkip(double x, double latitude, double scale, double bestSquared)
+        {
+            if (latitude >= South && latitude < North && x <= MaxX)
+                return false;
+
+            // Use the same equirectangular metric as ToLocalPoint, not Mercator Y.
+            var dx = Math.Max(0, Math.Max(MinX - x, x - MaxX)) * scale;
+            var dy = Math.Max(0, Math.Max(South - latitude, latitude - North)) * Math.PI / 180 * EarthRadiusMeters;
+            return dx * dx + dy * dy > bestSquared;
+        }
+    }
+
+    private sealed record ProjectedRing(ProjectedPoint[] Points)
+    {
+        public EdgeBounds[] Blocks { get; private set; } = [];
+
+        // Only forecast polygons need this index. Build it once after unwrapping
+        // holes, before the parallel read-only distance scans start.
+        public void IndexEdges()
+        {
+            if (Points.Length <= EdgesPerBlock)
+                return;
+            Blocks = new EdgeBounds[(Points.Length + EdgesPerBlock - 1) / EdgesPerBlock];
+            for (var start = 0; start < Points.Length; start += EdgesPerBlock)
+            {
+                // Each edge ends at its indexed point, including the closing edge.
+                ref readonly var first = ref Points[start == 0 ? Points.Length - 1 : start - 1];
+                double minX = first.X, maxX = first.X, south = first.Latitude, north = first.Latitude;
+                var end = Math.Min(Points.Length, start + EdgesPerBlock);
+                for (var i = start; i < end; i++)
+                {
+                    ref readonly var point = ref Points[i];
+                    minX = Math.Min(minX, point.X);
+                    maxX = Math.Max(maxX, point.X);
+                    south = Math.Min(south, point.Latitude);
+                    north = Math.Max(north, point.Latitude);
+                }
+                Blocks[start / EdgesPerBlock] = new EdgeBounds(minX, maxX, south, north);
+            }
+        }
+    }
     private sealed record EventForecast(EarthquakeEstimateKey Key, byte[] Bands,
-        (double NearestKm, int Band) Peak, double MaximumDistanceKm);
+        (double NearestKm, int Band) Peak, double MaximumDistanceKm, LandFocus Land = default);
     private readonly record struct RenderBandKey(int Band, int CellX, int CellY);
     private readonly record struct PolygonForecast(int Band, ProjectedPolygon Polygon);
     private sealed record RenderBand(
@@ -899,7 +1063,7 @@ public sealed class IntensityRegionLayer
         double MaxY)
     {
         private Geometry? _geometry;
-        public Geometry Geometry => _geometry ??= CreateGeometry(Polygons);
+        public Geometry Geometry => _geometry ??= CreateGeometry(Polygons, Key.Band != CityStroke);
     }
     private readonly record struct EpicenterKey(double Latitude, double Longitude);
     private readonly record struct EarthquakeEstimateKey(
@@ -910,7 +1074,6 @@ public sealed class IntensityRegionLayer
     private readonly record struct ProjectedPoint(
         double X,
         double Y,
-        double Longitude,
         double Latitude,
         double SinLatitude,
         double CosLatitude,

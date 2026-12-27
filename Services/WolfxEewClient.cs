@@ -10,7 +10,7 @@ internal sealed class WolfxEewClient
 {
     private static readonly TimeSpan InitialReconnectDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaximumReconnectDelay = TimeSpan.FromSeconds(30);
-    private const int MaximumMessageBytes = 1024 * 1024;
+    internal const int MaximumMessageBytes = 1024 * 1024;
     private static readonly TimeSpan ChinaOffset = TimeSpan.FromHours(8);
 
     private readonly Uri _endpoint;
@@ -29,6 +29,7 @@ internal sealed class WolfxEewClient
     private readonly Action<Earthquake> _onEarthquake;
     private readonly Action<EarthquakeInformation> _onEarthquakeInformation;
     private readonly Action<EarthquakeInformation[]>? _onHistory;
+    internal EarthquakeHistoryCache? HistoryCache { get; }
     private readonly Action<string> _onCancellation;
     private readonly Action<string> _onStatus;
     private readonly Action<TsunamiReport>? _onTsunami;
@@ -46,7 +47,8 @@ internal sealed class WolfxEewClient
         Action<string> onCancellation,
         Action<string> onStatus,
         Action<TsunamiReport>? onTsunami = null,
-        Action<EarthquakeInformation[]>? onHistory = null)
+        Action<EarthquakeInformation[]>? onHistory = null,
+        string? historyCacheDirectory = null)
     {
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             (uri.Scheme != "ws" && uri.Scheme != "wss"))
@@ -60,6 +62,8 @@ internal sealed class WolfxEewClient
         _onEarthquake = onEarthquake;
         _onEarthquakeInformation = onEarthquakeInformation;
         _onHistory = onHistory;
+        if (!clock.Enabled && onHistory is not null && historyCacheDirectory is not null)
+            HistoryCache = new EarthquakeHistoryCache(historyCacheDirectory, uri);
         _onCancellation = onCancellation;
         _onStatus = onStatus;
         _onTsunami = onTsunami;
@@ -139,6 +143,8 @@ internal sealed class WolfxEewClient
             reconnectDelay = TimeSpan.FromSeconds(
                 Math.Min(reconnectDelay.TotalSeconds * 2, MaximumReconnectDelay.TotalSeconds));
         }
+        if (HistoryCache is not null)
+            await HistoryCache.FlushAsync();
     }
 
     private async Task SendTextAsync(ClientWebSocket socket, string text, CancellationToken cancellationToken)
@@ -163,15 +169,24 @@ internal sealed class WolfxEewClient
         using var message = new MemoryStream();
         // Some relays drop back-to-back cache queries. Space them out without
         // blocking live pushes or racing heartbeat replies with another sender.
-        var queries = new Queue<string>();
-        queries.Enqueue("query_jmaeew");
-        queries.Enqueue("query_cenceew");
+        const int spacingMs = 1250;
+        var queries = new Queue<(string Text, int DelayMs, InformationFeedState? Feed)>();
+        queries.Enqueue(("query_jmaeew", 0, null));
+        queries.Enqueue(("query_cenceew", spacingMs, null));
         if (_onTsunami is not null)
-            queries.Enqueue("query_jmatsunami");
+            queries.Enqueue(("query_jmatsunami", spacingMs, null));
         if (!_clock.Enabled)
         {
-            queries.Enqueue("query_jmaeqlist");
-            queries.Enqueue("query_cenceqlist");
+            _jmaInformationState.ReceivedOnConnection = false;
+            _cencInformationState.ReceivedOnConnection = false;
+            queries.Enqueue(("query_jmaeqlist", spacingMs, _jmaInformationState));
+            queries.Enqueue(("query_cenceqlist", spacingMs, _cencInformationState));
+            // Some relays drop the second large snapshot. Give each missing source one retry.
+            if (_onHistory is not null)
+            {
+                queries.Enqueue(("query_jmaeqlist", 4000, _jmaInformationState));
+                queries.Enqueue(("query_cenceqlist", spacingMs, _cencInformationState));
+            }
         }
         Task? nextQuery = Task.CompletedTask;
 
@@ -182,8 +197,10 @@ internal sealed class WolfxEewClient
                    (nextQuery.IsCompleted || await Task.WhenAny(receive, nextQuery) == nextQuery))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await SendTextAsync(socket, queries.Dequeue(), cancellationToken);
-                nextQuery = queries.Count == 0 ? null : Task.Delay(1250, cancellationToken);
+                var query = queries.Dequeue();
+                if (query.Feed?.ReceivedOnConnection != true)
+                    await SendTextAsync(socket, query.Text, cancellationToken);
+                nextQuery = queries.TryPeek(out var next) ? Task.Delay(next.DelayMs, cancellationToken) : null;
             }
             var result = await receive;
             if (result.MessageType == WebSocketMessageType.Close)
@@ -258,7 +275,9 @@ internal sealed class WolfxEewClient
             }
             if (messageType is "jma_eqlist" or "cenc_eqlist")
             {
-                ProcessEarthquakeInformation(root, messageType == "cenc_eqlist");
+                var cenc = messageType == "cenc_eqlist";
+                if (ProcessEarthquakeInformation(root, cenc))
+                    HistoryCache?.Save(cenc, json);
                 return;
             }
 
@@ -323,9 +342,12 @@ internal sealed class WolfxEewClient
         }
     }
 
-    internal void ProcessEarthquakeInformation(JsonElement root, bool isCenc)
+    // Parsing cached rows is deliberately separate from accepting a live push.
+    internal static EarthquakeInformation[] ParseHistory(JsonElement root, bool isCenc)
+        => ReadEntries(root, isCenc).Select(entry => entry.Information).ToArray();
+
+    private static List<InformationEntry> ReadEntries(JsonElement root, bool isCenc)
     {
-        var state = isCenc ? _cencInformationState : _jmaInformationState;
         var entries = new List<InformationEntry>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var index = 1; index <= 50; index++)
@@ -346,6 +368,16 @@ internal sealed class WolfxEewClient
             }
         }
 
+        return entries;
+    }
+
+    internal bool ProcessEarthquakeInformation(JsonElement root, bool isCenc)
+    {
+        var entries = ReadEntries(root, isCenc);
+        if (entries.Count == 0)
+            return false;
+        var state = isCenc ? _cencInformationState : _jmaInformationState;
+        state.ReceivedOnConnection = true;
         var isInitialSnapshot = !state.Initialized;
         var changedEntries = entries.Where(entry =>
                 !state.Fingerprints.TryGetValue(entry.Information.EventId, out var fingerprint) ||
@@ -367,11 +399,12 @@ internal sealed class WolfxEewClient
             isInitialSnapshot && !_clock.Enabled &&
             _clock.GetUtcNow() - selectedEntry.Information.PublishedAtUtc > _options.MaximumAlertAge)
         {
-            return;
+            return true;
         }
 
         _clock.Accept(selectedEntry.Information.ReportTimeUtc);
         _onEarthquakeInformation(selectedEntry.Information);
+        return true;
     }
 
     private static EarthquakeInformation? TryParseJmaInformation(JsonElement root)
@@ -504,6 +537,7 @@ internal sealed class WolfxEewClient
 
     private sealed class InformationFeedState
     {
+        public bool ReceivedOnConnection { get; set; }
         public bool Initialized { get; set; }
         public Dictionary<string, string> Fingerprints { get; } = new(StringComparer.Ordinal);
     }

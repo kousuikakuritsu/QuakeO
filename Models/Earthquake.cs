@@ -16,7 +16,11 @@ public sealed record Earthquake(
     bool IsFinal = false,
     bool DepthKnown = true,
     EarthquakeSource Source = EarthquakeSource.Unknown,
-    DateTimeOffset? PublishedAtUtc = null);
+    DateTimeOffset? PublishedAtUtc = null)
+{
+    internal bool IsVirtualReport { get; init; }
+    internal bool IsSimulation => Source == EarthquakeSource.Simulation || IsVirtualReport;
+}
 
 public enum IntensityScale
 {

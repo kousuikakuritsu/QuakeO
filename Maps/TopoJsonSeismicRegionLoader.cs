@@ -40,7 +40,9 @@ public static class TopoJsonSeismicRegionLoader
             throw new InvalidDataException(string.Format(Strings.TopologyCollection, filePath));
         }
 
-        var regions = new Dictionary<string, (string Name, List<MapPolygon> Polygons)>(StringComparer.Ordinal);
+        var regions = new Dictionary<string, (string Name, List<MapPolygon> Polygons,
+            List<IReadOnlyList<(double Longitude, double Latitude)>> CityEdges)>(StringComparer.Ordinal);
+        var owners = new int[arcs.Length];
         foreach (var geometry in geometryCollection.GetProperty("geometries").EnumerateArray())
         {
             if (!geometry.TryGetProperty("properties", out var properties) ||
@@ -66,16 +68,17 @@ public static class TopoJsonSeismicRegionLoader
 
             if (!regions.TryGetValue(code, out var region))
             {
-                region = (name, []);
+                region = (name, [], []);
                 regions.Add(code, region);
             }
 
+            var city = CityCode(code);
             foreach (var polygonArcs in EnumeratePolygonArcs(geometryType.GetString(), geometryArcs))
             {
                 var rings = new List<IReadOnlyList<(double Longitude, double Latitude)>>();
                 foreach (var ringArcs in polygonArcs.EnumerateArray())
                 {
-                    var ring = DecodeRing(ringArcs, arcs);
+                    var ring = DecodeRing(ringArcs, arcs, owners, city, region.CityEdges);
                     if (ring.Count >= 3)
                     {
                         rings.Add(ring);
@@ -91,7 +94,8 @@ public static class TopoJsonSeismicRegionLoader
 
         var result = regions
             .Where(item => item.Value.Polygons.Count > 0)
-            .Select(item => new SeismicRegion(item.Key, item.Value.Name, item.Value.Polygons))
+            .Select(item => new SeismicRegion(item.Key, item.Value.Name, item.Value.Polygons)
+                { CityEdges = item.Value.CityEdges })
             .ToArray();
         if (result.Length == 0)
         {
@@ -165,9 +169,20 @@ public static class TopoJsonSeismicRegionLoader
         }
     }
 
+    private static int CityCode(string code)
+    {
+        // Municipalities have district boundaries only. The xx90xx counties
+        // administered directly by a province have no common prefecture.
+        if (code.Length != 6 || !int.TryParse(code, out var county) ||
+            county / 10000 is < 13 or 31 or 50 or > 65 || county / 100 % 100 == 0)
+            return 0;
+        return county / 100 % 100 == 90 ? county : county / 100 * 100;
+    }
+
     private static List<(double Longitude, double Latitude)> DecodeRing(
         JsonElement arcReferences,
-        IReadOnlyList<(double Longitude, double Latitude)[]> arcs)
+        IReadOnlyList<(double Longitude, double Latitude)[]> arcs, int[] owners, int city,
+        List<IReadOnlyList<(double Longitude, double Latitude)>> cityEdges)
     {
         var result = new List<(double Longitude, double Latitude)>();
         foreach (var reference in arcReferences.EnumerateArray())
@@ -184,6 +199,19 @@ public static class TopoJsonSeismicRegionLoader
             }
 
             var arc = arcs[arcIndex];
+            if (city != 0 && arc.Length >= 2)
+            {
+                // Only a shared arc between different cities in the same province
+                // is an internal city border. Never stroke coasts or province edges.
+                var owner = owners[arcIndex];
+                if (owner == 0)
+                    owners[arcIndex] = city;
+                else if (owner != city && owner / 10000 == city / 10000)
+                {
+                    cityEdges.Add(arc);
+                    owners[arcIndex] = -1;
+                }
+            }
             var start = result.Count == 0 ? 0 : 1;
             if (encodedIndex >= 0)
             {

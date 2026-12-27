@@ -14,6 +14,7 @@ internal sealed record TsunamiArea(string Code, string Name, TsunamiLevel Level,
     public const string Confirmed = "すでに到達";
 
     public DateTimeOffset? FirstWaveAt { get; init; }
+    internal double? VirtualHeightMeters { get; init; }
 
     public static string FormatArrival(DateTimeOffset instant, DateTime? issueDayJst)
     {
@@ -34,10 +35,12 @@ internal sealed record TsunamiReport(
     string ReportId)
 {
     public bool IsReplay { get; init; }
+    public bool IsVirtual { get; init; }
+    internal string[] EventIds { get; init; } = [];
 
     public bool SameBulletin(TsunamiReport other) =>
         ReportId == other.ReportId && IssuedAt == other.IssuedAt && Status == other.Status &&
-        Areas.SequenceEqual(other.Areas) && Observations.SequenceEqual(other.Observations);
+        EventIds.SequenceEqual(other.EventIds) && Areas.SequenceEqual(other.Areas) && Observations.SequenceEqual(other.Observations);
 
     public TsunamiArea[] VisibleAreas(TsunamiStatus status, bool showForecast) =>
         status is not (TsunamiStatus.Active or TsunamiStatus.ForecastOnly) ? [] :
@@ -78,7 +81,9 @@ internal sealed record TsunamiReport(
             ? Time(root, "validUntil") : null;
         var issuedAt = Time(report, "issuedAt") ?? Time(report, "time");
         var issueDay = issuedAt?.ToJapanTime().Date;
-        var confirmed = ObservedCoasts(root, report);
+        var eventIds = Items(report, "eventIds").Where(id => id.ValueKind == JsonValueKind.String)
+            .Select(id => id.GetString()!.Trim()).Where(id => id.Length > 0).Distinct().ToArray();
+        var confirmed = ObservedCoasts(root, eventIds);
         var areas = new Dictionary<string, TsunamiArea>();
         // Only the national snapshot sets alert levels. Observations and lastKnown
         // have separate lifetimes and must never resurrect an old warning.
@@ -119,7 +124,8 @@ internal sealed record TsunamiReport(
             status = TsunamiStatus.Unknown;
 
         return new TsunamiReport(status, issuedAt,
-            trustedUntil, Time(report, "validUntil"), ordered, ReadObservations(root).ToArray(), Text(report, "id"));
+            trustedUntil, Time(report, "validUntil"), ordered, ReadObservations(root).ToArray(), Text(report, "id"))
+        { EventIds = eventIds };
     }
 
     // A condition can accompany an ETA. Do not concatenate the two before interpreting it.
@@ -132,12 +138,10 @@ internal sealed record TsunamiReport(
         _ => null
     };
 
-    private static HashSet<string> ObservedCoasts(JsonElement root, JsonElement report)
+    private static HashSet<string> ObservedCoasts(JsonElement root, string[] events)
     {
         var codes = new HashSet<string>(StringComparer.Ordinal);
-        var events = Items(report, "eventIds").Where(id => id.ValueKind == JsonValueKind.String)
-            .Select(id => id.GetString()).Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet();
-        if (events.Count == 0)
+        if (events.Length == 0)
             return codes;
 
         // Offshore measurements, coastal estimates and other earthquakes cannot

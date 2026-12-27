@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using QuakeO.Configuration;
+using QuakeO.Services;
 using System.Globalization;
 
 namespace QuakeO.Views;
@@ -23,12 +24,16 @@ public partial class SettingsWindow : Window
     private readonly Dictionary<Setting, TextBox> _coordinates = [];
     private bool _advancedUnlocked;
     internal event Action? LocationPickRequested;
+    internal event Action? AboutRequested;
     private SettingsStore _store = null!;
     private Action<AppSettings, Setting> _apply = null!;
 
     public SettingsWindow()
     {
         InitializeComponent();
+        About.Content = string.Format(Strings.AboutShortcut, GitHubReleases.CurrentLabel);
+        About.Click += (_, _) => AboutRequested?.Invoke();
+        UpdateLink.NavigateUri = GitHubReleases.LatestPage;
         ConfirmRisk.Click += (_, _) =>
         {
             _advancedUnlocked = true;
@@ -52,11 +57,22 @@ public partial class SettingsWindow : Window
         };
         KeyDown += (_, e) =>
         {
+            if (e.Key == Key.F2)
+            {
+                e.Handled = true;
+                AboutRequested?.Invoke();
+            }
             if (e.Key == Key.Escape)
                 Close();
             if (e.Key == Key.Enter)
                 Flush();
         };
+    }
+
+    internal void ShowUpdate(Version? update)
+    {
+        UpdateLink.IsVisible = update is not null;
+        UpdateLink.Content = update is null ? null : string.Format(Strings.UpdateAvailable, update);
     }
 
     internal void Configure(SettingsStore store, Action<AppSettings, Setting> apply, Action restart)
@@ -216,11 +232,18 @@ public partial class SettingsWindow : Window
             };
             return toggle;
         }
-        if (field.IsShindo || field.Id == "kyoshin_monitor.style")
+        if (field.IsShindo || field.Id is "kyoshin_monitor.style" or "app.mode")
         {
-            var values = field.IsShindo ? Setting.ShindoChoices : ["mix", "nied", "srev"];
+            string[] values = field.IsShindo ? Setting.ShindoChoices : field.Id == "app.mode"
+                ? ["normal", "replay", "fictional"] : ["mix", "nied", "srev"];
             string[] labels = field.IsShindo ? ["0", "1", "2", "3", "4", Strings.Choice5Weak, Strings.Choice5Strong, Strings.Choice6Weak, Strings.Choice6Strong, "7"]
+                : field.Id == "app.mode" ? [Strings.NormalMode, Strings.ReplayMode, Strings.FictionalMode]
                 : [Strings.Mixed, Strings.NiedStyle, Strings.SrevStyle];
+            if (field.IsTickerShindo)
+            {
+                values = values[1..];
+                labels = labels[1..];
+            }
             var combo = new ComboBox
             {
                 ItemsSource = labels,

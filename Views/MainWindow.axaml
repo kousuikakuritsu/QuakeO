@@ -12,13 +12,22 @@
         WindowDecorations="None">
   <Grid>
     <local:MapCanvas x:Name="Map" />
-    <Grid ColumnDefinitions="*,*" ColumnSpacing="16" ClipToBounds="True">
+    <Grid x:Name="HistoryLayout" ColumnDefinitions="*,*" ColumnSpacing="16" ClipToBounds="True">
       <views:EarthquakeHistory x:Name="History" Grid.Column="1" />
     </Grid>
-    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="16" RowSpacing="10" Margin="32">
+    <Grid x:Name="PanelLayout" ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto" ColumnSpacing="16" RowSpacing="10" Margin="32">
       <Viewbox x:Name="EarthquakePanel" IsVisible="False" StretchDirection="DownOnly"
                HorizontalAlignment="Left" VerticalAlignment="Top">
-        <views:EarthquakeCard x:Name="EventCard" />
+        <StackPanel>
+          <views:EarthquakeCard x:Name="EventCard" />
+          <TextBlock x:Name="AlertPageNumber" IsVisible="False" HorizontalAlignment="Right"
+                     Margin="0,3,2,0" Foreground="White" FontSize="19" FontWeight="Bold"
+                     IsHitTestVisible="False">
+            <TextBlock.Effect>
+              <DropShadowEffect BlurRadius="4" OffsetX="0" OffsetY="1" Color="Black" Opacity="1" />
+            </TextBlock.Effect>
+          </TextBlock>
+        </StackPanel>
       </Viewbox>
       <Viewbox Grid.Row="1" IsVisible="{Binding #EarthquakePanel.IsVisible}"
                HorizontalAlignment="Left" VerticalAlignment="Bottom"
@@ -73,6 +82,15 @@
         </Viewbox>
       </Grid>
     </Grid>
+    <Viewbox x:Name="TickerHost" IsVisible="False" StretchDirection="DownOnly"
+             VerticalAlignment="Top" HorizontalAlignment="Center" Margin="8,8,8,0">
+      <views:ShindoTicker x:Name="Ticker" />
+    </Viewbox>
+    <Border x:Name="FictionalBadge" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+            Background="#EB16212C" CornerRadius="6" Margin="0,0,0,8" Padding="10,3"
+            ToolTip.Tip="{x:Static loc:Strings.FictionalOffline}">
+      <TextBlock x:Name="FictionalLabel" Text="{x:Static loc:Strings.FictionalIndicator}" FontSize="15" Foreground="#FFD166" FontWeight="Bold" />
+    </Border>
     <Border x:Name="SettingsHint" IsVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center"
             Margin="0,0,0,32" IsHitTestVisible="False" Background="#F0122635" BorderBrush="#74DDE4"
             BorderThickness="1" Padding="18,10" CornerRadius="10" BoxShadow="0 4 12 0 #55000000">

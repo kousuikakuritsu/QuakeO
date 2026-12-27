@@ -36,7 +36,7 @@ public partial class App : Application
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
-            var window = new MainWindow(settings) { StartupError = startupError };
+            var window = new MainWindow(settings, connectEarly: true) { StartupError = startupError };
             window.ConfigureLaunch(autoStarted);
             window.Activated += OnFirstActivation;
             desktop.MainWindow = window;

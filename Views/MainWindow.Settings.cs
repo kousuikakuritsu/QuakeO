@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using QuakeO.Configuration;
+using QuakeO.Models;
 using QuakeO.Services;
 
 namespace QuakeO.Views;
@@ -47,11 +48,13 @@ public partial class MainWindow
         _settingsWindow = dialog;
         dialog.Closed += (_, _) => _settingsWindow = null;
         dialog.Show(this);
+        _ = CheckReleasesAsync();
     }
 
     internal SettingsWindow CreateSettingsWindow(Action<bool>? setAutoStart = null)
     {
         var dialog = new SettingsWindow { Icon = Icon };
+        dialog.AboutRequested += OpenAbout;
         dialog.LocationPickRequested += () => BeginMapPick(dialog);
         dialog.Closed += (_, _) => CancelMapPick(dialog);
         try
@@ -94,9 +97,9 @@ public partial class MainWindow
     private void ConfigureCameraPanels()
     {
         LayoutUpdated -= UpdateCameraPanels;
-        if (_settings.Location?.FitStrongAlert == true)
+        if (_settings.PreferAffectedLand || _settings.Location?.FitStrongAlert == true)
         {
-            _cameraPanels = [EarthquakePanel, LegendPanel, LocalCard, TsunamiPanel.VisibleTable,
+            _cameraPanels = [EarthquakePanel, LegendPanel, LocalCard, TsunamiPanel.VisibleTable, TickerHost,
                 ClockRow, DebugPanel, FpsText, ConnectionNotice, ReplayCommandPanel];
             LayoutUpdated += UpdateCameraPanels;
         }
@@ -117,6 +120,14 @@ public partial class MainWindow
             StartupError = null;
         _audio.Muted = settings.MutedSounds;
         _map.ApplySettings(settings, field);
+        if (old.NhkTicker != settings.NhkTicker)
+        {
+            Ticker.ApplySettings(settings.NhkTicker);
+            ArrangeTicker();
+        }
+        if (old.PreferAffectedLand != settings.PreferAffectedLand ||
+            old.Location?.FitStrongAlert != settings.Location?.FitStrongAlert)
+            ConfigureCameraPanels();
         if (field.Section == "wolfx")
             _wolfxClient?.UpdateReceiveOptions(settings.WolfxReplyToHeartbeat, settings.WolfxMaxAlertAgeSeconds,
                 settings.WolfxValidateAlertTime);
@@ -141,8 +152,6 @@ public partial class MainWindow
             UpdateClock(_clock.GetUtcNow());
             UpdateDebugStatus();
         }
-        if (old.KyoshinStyle != settings.KyoshinStyle)
-            _map.SetKyoshinFrame(_shownStations);
         if ((old.ShowTsunamiForecast != settings.ShowTsunamiForecast || old.Debug != settings.Debug ||
              old.TsunamiMaxRows != settings.TsunamiMaxRows || old.TsunamiPageSeconds != settings.TsunamiPageSeconds) &&
             (_simulatedTsunami ?? _tsunami) is { } report)
@@ -150,8 +159,6 @@ public partial class MainWindow
 
         if (field.Section is "location" or "intensity")
         {
-            if (old.Location?.FitStrongAlert != settings.Location?.FitStrongAlert)
-                ConfigureCameraPanels();
             for (var i = 0; i < _earthquakes.Count; i++)
             {
                 var quake = _earthquakes[i];
@@ -163,6 +170,7 @@ public partial class MainWindow
                 LocalCard.Update(settings, null, _clock.WaveClock.GetUtcNow());
             else
                 UpdateLocalAlerts(_clock.WaveClock.GetUtcNow());
+            TryFocusStrongAlert();
         }
 
         if (field.Section == "colors")
@@ -181,7 +189,10 @@ public partial class MainWindow
             if (_focusedEarthquakeInformation is { } info)
             {
                 EventCard.ShowInformation(settings, info, _map.FlashAreas, _map.FlashPeak);
-                if (_viewingHistory && field.Section == "intensity" && (ObservationStatus.Text == Strings.ModelEstimate || ObservationStatus.Text == Strings.NoRegions))
+                if (field.Section == "intensity" && !info.IsVirtual &&
+                    info.JmaObservationTitle == EarthquakeInformation.DetailTitle && ObservationStatus.Text != Strings.JapanObserved)
+                    ObservationStatus.Text = PendingObservationStatus(_observationRequest is not null);
+                else if (_viewingHistory && field.Section == "intensity" && (ObservationStatus.Text == Strings.ModelEstimate || ObservationStatus.Text == Strings.NoRegions))
                     ObservationStatus.Text = _map.ShowingInformationEstimate ? Strings.ModelEstimate : Strings.NoRegions;
             }
             else if ((uint)_focusedEarthquakeIndex < (uint)_earthquakes.Count)

@@ -56,7 +56,7 @@ internal sealed class TsunamiSimulationDialog : Window
 
         foreach (var (code, name) in names.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            var old = previous?.Areas.FirstOrDefault(area => area.Code == code);
+            var old = previous?.Areas.FirstOrDefault(area => area.Code == code && levels.Contains(area.Level));
             var include = new CheckBox
             {
                 Content = $"{code}   {name}",
@@ -71,7 +71,8 @@ internal sealed class TsunamiSimulationDialog : Window
             var height = new TextBox
             {
                 PlaceholderText = Strings.HeightPlaceholder,
-                Text = old?.MaxWave.Replace(" m", "", StringComparison.Ordinal) ?? ""
+                Text = old?.VirtualHeightMeters?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                    ?? old?.MaxWave.Replace(" m", "", StringComparison.Ordinal) ?? ""
             };
             var row = new Row(code, name, include, level, arrival, height);
             rows.Add(row);

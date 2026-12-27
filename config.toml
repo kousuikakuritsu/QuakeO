@@ -1,4 +1,6 @@
 [app]
+# normal, replay (Wolfx clock), fictional (offline simulated stations). Restart to apply.
+mode = "normal"
 fullscreen = false
 # Start QuakeO at user login. Manual launches always open the window normally.
 auto_start = false
@@ -35,6 +37,15 @@ history_slide_out_ms = 200
 show_jma_source = true
 show_cenc_source = true
 
+[nhk_ticker]
+enabled = true
+# Total automatic passes per bulletin, including the first (minimum 1).
+play_count = 1
+# Seconds per page, including the headline and hypocenter (1-300).
+page_seconds = 4.0
+# Inclusive observed shindo threshold: 1-4, "5-", "5+", "6-", "6+", 7.
+minimum_shindo = 3
+
 [location]
 # Enable the marker and local S-wave alerts after setting both coordinates.
 enabled = false
@@ -64,6 +75,8 @@ center_latitude = 31.77122
 center_longitude = 113.74282
 zoom = 3.0
 earthquake_zoom = 30.0
+# Bias alert cameras toward land with estimated shaking, keeping the epicenter visible.
+prefer_affected_land = true
 
 [colors]
 ocean = "#071521"
@@ -114,6 +127,8 @@ off_ms = 400
 enabled = true
 # Station style: mix, nied, srev
 style = "mix"
+# Show numbered station markers for shindo 1 and above at map zoom level 4 or higher.
+show_shindo = true
 
 [jma_flash]
 # Check JMA directly for VXSE51 every 15 seconds. Always off during replay.
@@ -127,8 +142,6 @@ jma_tsunami_enabled = true
 show_tsunami_forecast = false
 websocket_url = "wss://ws-api.wolfx.jp/all_eew"
 reply_to_heartbeat = true
-# Sync to each bulletin issue time and advance at 1x between pushes. Overrides validate_alert_time.
-replay = false
 # Applies to JMA and CENC WebSocket EEW reports outside replay mode.
 validate_alert_time = true
 # Outside replay, limit validated EEW reports and initial earthquake information by age.
@@ -140,6 +153,7 @@ title = "F9 模拟地震预警"
 is_warning = true
 is_final = false
 serial = 1
+# Fictional mode accepts any finite magnitude and depth for the hidden source.
 magnitude = 5.8
 depth_km = 10.0
 latitude = 34.6937

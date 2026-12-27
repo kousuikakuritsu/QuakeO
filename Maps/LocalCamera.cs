@@ -4,16 +4,51 @@ using QuakeO.Models;
 
 namespace QuakeO.Maps;
 
+// Accumulated once per event forecast, never from the merged multi-alert overlay.
+internal struct LandFocus
+{
+    private Vector _moment;
+    private double _weight;
+
+    public void Add(Vector meters, double area, int rank, double groundScale)
+    {
+        if (area <= 0)
+            return;
+        // Stronger, nearby land should outweigh distant weakly shaded regions.
+        const double halfWeightMeters = 150_000;
+        var delta = new Vector(Math.IEEERemainder(meters.X, VectorTileCache.WorldWidth), -meters.Y);
+        var distance = delta * (groundScale / halfWeightMeters);
+        var weight = area * rank * rank / (1 + distance.X * distance.X + distance.Y * distance.Y);
+        _moment += delta * weight;
+        _weight += weight;
+    }
+
+    public void Merge(LandFocus other)
+    {
+        _moment += other._moment;
+        _weight += other._weight;
+    }
+
+    public readonly Vector Offset => _weight > 0 ? _moment / (_weight * VectorTileCache.WorldWidth) : default;
+}
+
 // Keep a fixed screen anchor for the projected midpoint as the waves zoom out.
 internal readonly record struct LocalCamera(Point Midpoint, Vector Offset, double MaxScale)
 {
-    public static LocalCamera Fit(Earthquake quake, LocationSettings site, Size viewport,
-        double maxZoom, ReadOnlySpan<Rect> panels)
+    public static LocalCamera Fit(Earthquake quake, LocationSettings? site, Size viewport,
+        double maxZoom, ReadOnlySpan<Rect> panels, Vector landOffset = default)
     {
         var origin = new Point((quake.Longitude + 180) / 360, MapCanvas.GetWorldPixelY(quake.Latitude, 1));
-        var delta = new Vector(Math.IEEERemainder(site.Longitude - quake.Longitude, 360) / 360,
+        var local = site is null ? default : new Vector(Math.IEEERemainder(site.Longitude - quake.Longitude, 360) / 360,
             MapCanvas.GetWorldPixelY(site.Latitude, 1) - origin.Y);
-        var midpoint = origin + delta / 2;
+        // Frame the epicenter and a point just beyond the weighted land center.
+        // This places the camera 60% of the way inland. Include the local marker
+        // in the same safe rectangle when strong-alert framing is enabled.
+        var land = landOffset * 1.2;
+        var min = new Vector(Math.Min(0, Math.Min(local.X, land.X)), Math.Min(0, Math.Min(local.Y, land.Y)));
+        var max = new Vector(Math.Max(0, Math.Max(local.X, land.X)), Math.Max(0, Math.Max(local.Y, land.Y)));
+        var delta = max - min;
+        var midpoint = origin + (min + max) / 2;
         var screen = new Rect(viewport);
         var bestScore = -1d;
         var best = new LocalCamera(midpoint, default, VectorTileCache.TileSize);

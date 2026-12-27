@@ -54,12 +54,15 @@ internal static class WaveTravel
         (lat is >= 23 and < 30 && Math.Abs(lon - (124 + (lat - 24) * 1.1)) <= 2 && lon >= 123) ||
         (lat is >= 24 and < 31 && lon is >= 138 and <= 144);
 
-    internal static Curve For(Earthquake quake, bool p)
+    internal static Curve For(Earthquake quake, bool p) =>
+        For(quake.Latitude, quake.Longitude, quake.DepthKm, p);
+
+    internal static Curve For(double latitude, double longitude, double depthKm, bool p)
     {
-        var depth = Math.Clamp(quake.DepthKm, 0, Depths[^1]);
+        var depth = Math.Clamp(depthKm, 0, Depths[^1]);
         var i = Lower(Depths, depth);
         var phase = p ? 0 : 1;
-        if (depth <= 700 && IsJapan(quake.Latitude, quake.Longitude))
+        if (depth <= 700 && IsJapan(latitude, longitude))
         {
             phase += 2;
             if (Depths[i] == 700)

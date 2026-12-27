@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using Avalonia;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using QuakeO.Configuration;
 using QuakeO.Models;
@@ -28,6 +30,7 @@ public sealed class VectorTileCache : IDisposable
     private readonly LinkedList<CachedBitmap> _leastRecentlyUsed = new();
     private readonly HashSet<TileKey> _pending = new();
     private readonly SemaphoreSlim _workers = new(2);
+    private long _retryDiskWriteAt;
     private bool _disposed;
 
     public VectorTileCache(
@@ -158,17 +161,16 @@ public sealed class VectorTileCache : IDisposable
             {
                 return new Bitmap(path);
             }
-            catch (Exception exception) when (exception is IOException or ArgumentException)
+            catch (Exception exception) when (exception is IOException or ArgumentException or UnauthorizedAccessException)
             {
                 // Replace unreadable tiles using the atomic write in GenerateTile.
             }
         }
 
-        GenerateTile(key);
-        return new Bitmap(path);
+        return GenerateTile(key);
     }
 
-    private void GenerateTile(TileKey key)
+    private Bitmap GenerateTile(TileKey key)
     {
         var matrixSize = 1 << key.Zoom;
         var tileWorldSize = WorldWidth / matrixSize;
@@ -233,6 +235,30 @@ public sealed class VectorTileCache : IDisposable
         canvas.Restore();
         canvas.Flush();
 
+        // Disk persistence is optional. Repeatedly failing the same visible
+        // tile would keep both the current and prefetched snapshots incomplete.
+        if (Environment.TickCount64 >= Volatile.Read(ref _retryDiskWriteAt))
+        {
+            try
+            {
+                SaveTile(key, bitmap);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Volatile.Write(ref _retryDiskWriteAt, Environment.TickCount64 + 60_000);
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+        }
+
+        // Avalonia copies the pixels, so the generated tile needs no PNG
+        // read/decode before the compositor can use it.
+        return new Bitmap(PixelFormat.Rgba8888,
+            _ocean.Alpha == byte.MaxValue ? AlphaFormat.Opaque : AlphaFormat.Premul,
+            bitmap.GetPixels(), new PixelSize(TileSize, TileSize), new Vector(96, 96), bitmap.RowBytes);
+    }
+
+    private void SaveTile(TileKey key, SKBitmap bitmap)
+    {
         var pathName = GetTilePath(key);
         Directory.CreateDirectory(Path.GetDirectoryName(pathName)!);
         var temporaryPath = $"{pathName}.{Guid.NewGuid():N}.tmp";
@@ -255,6 +281,37 @@ public sealed class VectorTileCache : IDisposable
                 File.Delete(temporaryPath);
             }
         }
+    }
+
+    // Reuse the immutable base-map polygons, including islands and holes.
+    // No UI bitmaps, borders, labels or tile cache lookups enter the sea mask.
+    internal byte[] LandMask(double west, double north, double cell, int width, int height)
+    {
+        using var land = new SKBitmap(width, height, SKColorType.Alpha8, SKAlphaType.Premul);
+        using var canvas = new SKCanvas(land);
+        canvas.Clear(SKColors.Transparent);
+        using var paint = new SKPaint { Color = SKColors.White };
+        foreach (var feature in _features)
+        {
+            if (!feature.IsArea || !feature.Intersects(west, north - cell * height, west + cell * width, north))
+                continue;
+            using var path = CreateTilePath(feature, 0, west, north, cell * TileSize);
+            canvas.DrawPath(path, paint);
+        }
+        return land.Bytes;
+    }
+
+    internal bool ContainsLand(double x, double y)
+    {
+        foreach (var feature in _features)
+        {
+            if (!feature.IsArea || !feature.Intersects(x, y, x, y))
+                continue;
+            using var path = CreateTilePath(feature, 0, x, y, TileSize * 1000);
+            if (path.Contains(0, 0))
+                return true;
+        }
+        return false;
     }
 
     private static SKPath CreateTilePath(

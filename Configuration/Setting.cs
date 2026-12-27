@@ -16,11 +16,14 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
     internal bool IsColor => Section == "colors" && Default is string;
     internal bool IsPalette => Section == "colors" && !Restart && Key is not ("p_wave" or "s_wave" or "s_wave_warning");
     internal bool IsCoordinate => Section == "location" && Key is "latitude" or "longitude";
-    internal bool IsShindo => Section == "location" && Key.EndsWith("_shindo", StringComparison.Ordinal);
-    internal static readonly string[] ShindoChoices = ["0", "1", "2", "3", "4", "5-", "5+", "6-", "6+", "7"];
+    internal bool IsTickerShindo => Id == "nhk_ticker.minimum_shindo";
+    internal bool IsShindo => IsTickerShindo || Section == "location" && Key.EndsWith("_shindo", StringComparison.Ordinal);
+    internal static string[] ShindoChoices => Shindo.Labels;
 
     internal object? Read(TomlTable root)
     {
+        if (Id == "app.mode")
+            return AppSettings.ReadMode(root).ToString().ToLowerInvariant();
         if (root.TryGetValue(Section, out var group) && group is TomlTable table &&
             table.TryGetValue(Key, out var value))
             return value;
@@ -34,19 +37,20 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
         var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
         if (IsColor && Color.TryParse(text, out var color))
             return Hex(color);
+        if (IsTickerShindo)
+            return ShindoChoices[NhkTickerSettings.ReadMinimumBand(value)];
         if (IsShindo)
-        {
-            var number = value is string ? Shindo.Parse(text.Replace('−', '-')) : Convert.ToDouble(value);
-            return ShindoChoices[Shindo.GetBand(number) ?? (Key == "felt_shindo" ? 1 : 4)];
-        }
+            return ShindoChoices[Shindo.ConfiguredBand(value) ?? (Key == "felt_shindo" ? 1 : 4)];
         return text;
     }
 
-    internal object? Parse(string input)
+    internal object? Parse(string input, RunMode mode = RunMode.Normal)
     {
         var text = input.Trim();
         if (IsCoordinate && text.Length == 0)
             return null;
+        if (IsTickerShindo && Shindo.ConfiguredBand(text) is not > 0)
+            throw new FormatException(Strings.Setting_nhk_ticker_minimum_shindoHint);
         if (IsShindo)
             return text.Length == 1 ? long.Parse(text, CultureInfo.InvariantCulture) : text;
         if (Default is bool)
@@ -63,10 +67,17 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
                 throw new FormatException(Strings.RequiredField);
             return Key == "title" ? input : text;
         }
+        var valid = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) &&
+                    double.IsFinite(number);
+        if (mode == RunMode.Fictional && Id is "simulation.magnitude" or "simulation.depth_km")
+        {
+            if (!valid)
+                throw new FormatException(string.Format(Strings.InvalidFiniteNumber, Label));
+            return number;
+        }
         var integer = Default is long or int;
         var limit = integer ? Math.Min(Max, int.MaxValue) : Max;
-        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ||
-            !double.IsFinite(number) || number < Min || number > limit || (integer && number != Math.Truncate(number)))
+        if (!valid || number < Min || number > limit || (integer && number != Math.Truncate(number)))
         {
             var range = limit >= int.MaxValue ? $"≥ {Min}" : string.Format(Strings.NumberRange, Min, limit);
             throw new FormatException(string.Format(Strings.EnterNumber, range, integer ? Strings.Integer : Strings.Number));
@@ -96,6 +107,10 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("app.auto_start", Strings.Setting_app_auto_start, Strings.Setting_app_auto_startHint),
             new("app.minimize_on_auto_start", Strings.Setting_app_minimize_on_auto_start, Strings.Setting_app_minimize_on_auto_startHint),
             new("display.show_fps", Strings.Setting_display_show_fps, Strings.Setting_display_show_fpsHint),
+            new("nhk_ticker.enabled", Strings.Setting_nhk_ticker_enabled),
+            new("nhk_ticker.play_count", Strings.Setting_nhk_ticker_play_count, Strings.Setting_nhk_ticker_play_countHint, 1),
+            new("nhk_ticker.page_seconds", Strings.Setting_nhk_ticker_page_seconds, Strings.Setting_nhk_ticker_page_secondsHint, 1, 300),
+            new("nhk_ticker.minimum_shindo", Strings.Setting_nhk_ticker_minimum_shindo, Strings.Setting_nhk_ticker_minimum_shindoHint),
             new("display.history_latest_scale", Strings.Setting_display_history_latest_scale, Strings.Setting_display_history_latest_scaleHint, 0.5, 3),
             new("display.show_jma_source", Strings.Setting_display_show_jma_source),
             new("display.show_cenc_source", Strings.Setting_display_show_cenc_source),
@@ -127,6 +142,7 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("map.center_longitude", Strings.Setting_map_center_longitude, Strings.Setting_map_center_longitudeHint, -180, 180),
             new("map.zoom", Strings.Setting_map_zoom, Strings.Setting_map_zoomHint, 0.1, 10),
             new("map.earthquake_zoom", Strings.Setting_map_earthquake_zoom, Strings.Setting_map_earthquake_zoomHint, 0.1, 60),
+            new("map.prefer_affected_land", Strings.Setting_map_prefer_affected_land, Strings.Setting_map_prefer_affected_landHint),
             new("wave.zoom_out_distance_km", Strings.Setting_wave_zoom_out_distance_km, Strings.Setting_wave_zoom_out_distance_kmHint, 1),
             new("colors.p_wave", Strings.Setting_colors_p_wave),
             new("colors.s_wave", Strings.Setting_colors_s_wave),
@@ -163,7 +179,9 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("wolfx.enabled", Strings.Setting_wolfx_enabled, Strings.Setting_wolfx_enabledHint, Restart: true),
             new("jma_flash.enabled", Strings.Setting_jma_flash_enabled, Restart: true),
             new("kyoshin_monitor.enabled", Strings.Setting_kyoshin_monitor_enabled, Restart: true),
-            new("kyoshin_monitor.style", Strings.Setting_kyoshin_monitor_style)
+            new("kyoshin_monitor.style", Strings.Setting_kyoshin_monitor_style),
+            new("kyoshin_monitor.show_shindo", Strings.Setting_kyoshin_monitor_show_shindo,
+                Strings.Setting_kyoshin_monitor_show_shindoHint)
         ]),
         (Strings.Group_Simulation, [
             new("simulation.enabled", Strings.Setting_simulation_enabled, Strings.Setting_simulation_enabledHint),
@@ -178,26 +196,26 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("simulation.elapsed_seconds", Strings.Setting_simulation_elapsed_seconds, Strings.Setting_simulation_elapsed_secondsHint, 0, 31_536_000)
         ]),
         (Strings.Group_Sounds, [
-            new("sounds.eew_new", Strings.Setting_sounds_eew_new, "eew_new.wav"),
-            new("sounds.eew_alert", Strings.Setting_sounds_eew_alert, "eew_alert.wav"),
-            new("sounds.eew_update", Strings.Setting_sounds_eew_update, "eew_update.wav"),
-            new("sounds.eew_final", Strings.Setting_sounds_eew_final, "eew_final.wav"),
-            new("sounds.eew_cancelled", Strings.Setting_sounds_eew_cancelled, "eew_cancelled.wav"),
-            new("sounds.eqinfo", Strings.Setting_sounds_eqinfo, "eqinfo.wav"),
-            new("sounds.shake_alert", Strings.Setting_sounds_shake_alert, "shake_alert.wav"),
-            new("sounds.strong_shake_alert", Strings.Setting_sounds_strong_shake_alert, "strong_shake_alert.wav"),
-            new("sounds.countdown", Strings.Setting_sounds_countdown, "countdown.wav"),
-            new("sounds.arrived", Strings.Setting_sounds_arrived, "arrived.wav"),
-            new("sounds.arrived_strong", Strings.Setting_sounds_arrived_strong, "arrived_strong.wav"),
-            new("sounds.tsunami_update", Strings.Setting_sounds_tsunami_update, "tsunami_update.wav"),
-            new("sounds.tsunami_alert", Strings.Setting_sounds_tsunami_alert, "tsunami_alert.wav"),
-            new("sounds.tsunami_clear", Strings.Setting_sounds_tsunami_clear, "tsunami_clear.wav")
+            new("sounds.eew_new", Strings.Setting_sounds_eew_new),
+            new("sounds.eew_alert", Strings.Setting_sounds_eew_alert),
+            new("sounds.eew_update", Strings.Setting_sounds_eew_update),
+            new("sounds.eew_final", Strings.Setting_sounds_eew_final),
+            new("sounds.eew_cancelled", Strings.Setting_sounds_eew_cancelled),
+            new("sounds.eqinfo", Strings.Setting_sounds_eqinfo),
+            new("sounds.shake_alert", Strings.Setting_sounds_shake_alert),
+            new("sounds.strong_shake_alert", Strings.Setting_sounds_strong_shake_alert),
+            new("sounds.countdown", Strings.Setting_sounds_countdown),
+            new("sounds.arrived", Strings.Setting_sounds_arrived),
+            new("sounds.arrived_strong", Strings.Setting_sounds_arrived_strong),
+            new("sounds.tsunami_update", Strings.Setting_sounds_tsunami_update),
+            new("sounds.tsunami_alert", Strings.Setting_sounds_tsunami_alert),
+            new("sounds.tsunami_clear", Strings.Setting_sounds_tsunami_clear)
         ]),
         (Strings.Group_Advanced, [
+            new("app.mode", Strings.RunModeLabel, Strings.RunModeHint, Restart: true),
             new("display.debug", Strings.Setting_display_debug, Strings.Setting_display_debugHint),
             new("wolfx.websocket_url", Strings.Setting_wolfx_websocket_url, Strings.Setting_wolfx_websocket_urlHint, Restart: true),
             new("wolfx.reply_to_heartbeat", Strings.Setting_wolfx_reply_to_heartbeat, Strings.Setting_wolfx_reply_to_heartbeatHint),
-            new("wolfx.replay", Strings.Setting_wolfx_replay, Strings.Setting_wolfx_replayHint, Restart: true),
             new("wolfx.validate_alert_time", Strings.Setting_wolfx_validate_alert_time, Strings.Setting_wolfx_validate_alert_timeHint),
             new("wolfx.max_alert_age_seconds", Strings.Setting_wolfx_max_alert_age_seconds, Strings.Setting_wolfx_max_alert_age_secondsHint, 1, 86400),
             new("alerts.jma_final_report_timeout_seconds", Strings.Setting_alerts_jma_final_report_timeout_seconds, Strings.Setting_alerts_jma_final_report_timeout_secondsHint, 1, 300),

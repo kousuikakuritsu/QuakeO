@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:QuakeO.Localization"
+        x:Class="QuakeO.Views.AboutWindow"
+        Title="{x:Static loc:Strings.AboutTitle}" Width="470" SizeToContent="Height"
+        CanResize="False" WindowStartupLocation="CenterOwner"
+        Background="#0D1824" Foreground="#EFF6FF">
+  <StackPanel Margin="26,24" Spacing="18">
+    <StackPanel Spacing="7">
+      <Image Source="avares://QuakeO/QuakeO_banner.png" Height="88" Stretch="Uniform"
+             RenderOptions.BitmapInterpolationMode="HighQuality" />
+      <TextBlock x:Name="AppVersion" Foreground="#74DDE4" HorizontalAlignment="Center"
+                 FontSize="18" FontWeight="SemiBold" />
+      <TextBlock Text="{x:Static loc:Strings.AboutDescription}" HorizontalAlignment="Center" />
+    </StackPanel>
+    <Border Background="#17293B" CornerRadius="10" Padding="16,14">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <StackPanel VerticalAlignment="Center" Spacing="3">
+          <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" />
+          <HyperlinkButton x:Name="ReleaseLink" IsVisible="False" Padding="0" Foreground="#73E1C2"
+                           Content="{x:Static loc:Strings.OpenRelease}" />
+        </StackPanel>
+        <Button Grid.Column="1" x:Name="CheckNow" Content="{x:Static loc:Strings.CheckUpdates}"
+                Background="#74DDE4" Foreground="#102534" FontWeight="SemiBold"
+                VerticalAlignment="Center" Padding="14,8" CornerRadius="6" />
+      </Grid>
+    </Border>
+    <TextBlock Text="{x:Static loc:Strings.AboutNotice}" Foreground="#A7BBCC"
+               FontSize="13" TextWrapping="Wrap" />
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <HyperlinkButton x:Name="ProjectLink" Content="{x:Static loc:Strings.ProjectLink}" Padding="0"
+                       Foreground="#74DDE4" />
+      <TextBlock Grid.Column="1" Text="{x:Static loc:Strings.AboutLicense}" Foreground="#A7BBCC"
+                 VerticalAlignment="Center" Margin="16,0" FontSize="13" />
+      <Button Grid.Column="2" x:Name="Done" Content="{x:Static loc:Strings.Done}" Padding="18,8" />
+    </Grid>
+  </StackPanel>
+</Window>

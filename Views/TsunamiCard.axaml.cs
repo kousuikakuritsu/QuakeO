@@ -108,7 +108,6 @@ public partial class TsunamiCard : UserControl
                 TsunamiStatus.Cancelled => Strings.TsunamiCancelled,
                 TsunamiStatus.Cleared => Strings.TsunamiCleared,
                 TsunamiStatus.Expired when settings.Debug => Strings.TsunamiExpired,
-                TsunamiStatus.Stale => Strings.TsunamiStale,
                 TsunamiStatus.Unknown => Strings.TsunamiUnknown,
                 _ => null
             };
@@ -124,11 +123,12 @@ public partial class TsunamiCard : UserControl
 
         JapanClock.IsVisible = true;
         UpdateClock(now);
-        SourceLabel.Text = simulated ? Strings.SimulationTag : report.IsReplay ? Strings.ReplayBadge : "";
+        SourceLabel.Text = report.IsVirtual ? Strings.FictionalJma :
+            simulated ? Strings.SimulationTag : report.IsReplay ? Strings.ReplayBadge : "";
         Footer.IsVisible = missing > 0;
         Status.Text = missing > 0 ? string.Format(Strings.MissingSegments, missing) : "";
         Status.Foreground = Brushes.Gold;
-        var priority = !simulated && !_simulated && _report is not null
+        var priority = _report is not null && ((!simulated && !_simulated) || (report.IsVirtual && _report.IsVirtual))
             ? TsunamiTable.PriorityObservation(_areas, areas, _report.Observations, report.Observations)
             : null;
         _simulated = simulated;

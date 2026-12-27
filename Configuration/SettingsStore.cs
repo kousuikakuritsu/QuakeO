@@ -38,7 +38,9 @@ internal sealed class SettingsStore
     // A map selection must never publish a new latitude with the previous longitude.
     internal AppSettings SaveChanges(params (Setting Field, string Input)[] changes)
     {
-        var parsed = changes.Select(change => (change.Field, Value: change.Field.Parse(change.Input))).ToArray();
+        // Validate the defaults for the selected mode even while its restart is pending.
+        var mode = AppSettings.ReadMode(_saved);
+        var parsed = changes.Select(change => (change.Field, Value: change.Field.Parse(change.Input, mode))).ToArray();
         var text = _text;
         foreach (var (field, value) in parsed)
             text = Replace(text, field, value);

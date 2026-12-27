@@ -1,6 +1,5 @@
 using System.Globalization;
 using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
 using QuakeO.Configuration;
 using QuakeO.Models;
 
@@ -20,6 +19,7 @@ public partial class SimulationDialog : Window
     private readonly CheckBox _isWarningInput;
     private readonly CheckBox _isFinalInput;
     private readonly TextBlock _validationText;
+    private readonly bool _fictional;
 
     public Earthquake? CreatedEarthquake { get; private set; }
     internal TimeProvider EventClock { get; init; } = TimeProvider.System;
@@ -31,7 +31,7 @@ public partial class SimulationDialog : Window
 
     public SimulationDialog(AppSettings settings)
     {
-        AvaloniaXamlLoader.Load(this);
+        InitializeComponent();
         _titleInput = this.FindControl<TextBox>("TitleInput")!;
         _magnitudeInput = this.FindControl<TextBox>("MagnitudeInput")!;
         _depthInput = this.FindControl<TextBox>("DepthInput")!;
@@ -44,27 +44,39 @@ public partial class SimulationDialog : Window
         _validationText = this.FindControl<TextBlock>("ValidationText")!;
 
         _titleInput.Text = settings.SimulationTitle;
-        _magnitudeInput.Text = Format(settings.SimulationMagnitude);
-        _depthInput.Text = Format(settings.SimulationDepthKm);
+        _fictional = settings.Fictional;
+        _magnitudeInput.Text = Format(settings.SimulationMagnitude, _fictional);
+        _depthInput.Text = Format(settings.SimulationDepthKm, _fictional);
         _latitudeInput.Text = Format(settings.SimulationLatitude);
         _longitudeInput.Text = Format(settings.SimulationLongitude);
         _elapsedSecondsInput.Text = Format(settings.SimulationElapsedSeconds);
         _serialInput.Text = settings.SimulationSerial?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         _isWarningInput.IsChecked = settings.SimulationIsWarning;
         _isFinalInput.IsChecked = settings.SimulationIsFinal;
+        if (_fictional)
+        {
+            MinHeight = 0;
+            Title = Strings.FictionalTitle;
+            Instructions.Text = Strings.FictionalInstructions;
+            Instructions.FontSize = 16;
+            GenerateButton.Content = Strings.FictionalCreate;
+            EventNameLabel.IsVisible = _titleInput.IsVisible = false;
+            SerialLabel.IsVisible = _serialInput.IsVisible = false;
+            _isWarningInput.IsVisible = _isFinalInput.IsVisible = false;
+        }
     }
 
     private void OnGenerateClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        var title = _titleInput.Text?.Trim();
+        var title = _fictional ? Strings.FictionalTitle : _titleInput.Text?.Trim();
         if (string.IsNullOrWhiteSpace(title))
         {
             ShowValidation(Strings.EmptyEventName, _titleInput);
             return;
         }
 
-        if (!TryReadNumber(_magnitudeInput, Strings.Magnitude, 0, 10, out var magnitude) ||
-            !TryReadNumber(_depthInput, Strings.Depth, 0, 700, out var depth) ||
+        if (!TryReadNumber(_magnitudeInput, Strings.Magnitude, 0, 10, out var magnitude, unrestricted: _fictional) ||
+            !TryReadNumber(_depthInput, Strings.Depth, 0, 700, out var depth, unrestricted: _fictional) ||
             !TryReadNumber(_latitudeInput, Strings.Latitude, -90, 90, out var latitude) ||
             !TryReadNumber(_longitudeInput, Strings.Longitude, -180, 180, out var longitude) ||
             !TryReadNumber(
@@ -77,13 +89,14 @@ public partial class SimulationDialog : Window
             return;
         }
 
-        if (!TryReadSerial(out var serial))
+        int? serial = null;
+        if (!_fictional && !TryReadSerial(out serial))
         {
             return;
         }
 
-        var isWarning = _isWarningInput.IsChecked == true;
-        var isFinal = _isFinalInput.IsChecked == true;
+        var isWarning = !_fictional && _isWarningInput.IsChecked == true;
+        var isFinal = !_fictional && _isFinalInput.IsChecked == true;
         CreatedEarthquake = new Earthquake(
             title,
             magnitude,
@@ -91,7 +104,7 @@ public partial class SimulationDialog : Window
             latitude,
             longitude,
             EventClock.GetUtcNow().AddSeconds(-elapsedSeconds),
-            isFinal ? Strings.SimulationFinal : isWarning ? Strings.SimulationAlert : Strings.SimulationForecast,
+            _fictional ? "" : isFinal ? Strings.SimulationFinal : isWarning ? Strings.SimulationAlert : Strings.SimulationForecast,
             IsWarning: isWarning,
             IsFinal: isFinal,
             Serial: serial,
@@ -112,17 +125,19 @@ public partial class SimulationDialog : Window
         _validationText.Text = string.Format(Strings.SelectedEpicenter, _latitudeInput.Text, _longitudeInput.Text);
     }
 
-    private bool TryReadNumber(TextBox input, string name, double minimum, double maximum, out double value)
+    private bool TryReadNumber(TextBox input, string name, double minimum, double maximum, out double value,
+        bool unrestricted = false)
     {
         if (double.TryParse(input.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
             double.IsFinite(value) &&
-            value >= minimum &&
-            value <= maximum)
+            (unrestricted || value >= minimum && value <= maximum))
         {
             return true;
         }
 
-        ShowValidation(string.Format(Strings.InvalidNumber, name, minimum, maximum), input);
+        ShowValidation(unrestricted
+            ? string.Format(Strings.InvalidFiniteNumber, name)
+            : string.Format(Strings.InvalidNumber, name, minimum, maximum), input);
         return false;
     }
 
@@ -153,6 +168,6 @@ public partial class SimulationDialog : Window
         input.Focus();
     }
 
-    private static string Format(double value)
-        => value.ToString("0.####", CultureInfo.InvariantCulture);
+    private static string Format(double value, bool roundTrip = false)
+        => value.ToString(roundTrip ? "R" : "0.####", CultureInfo.InvariantCulture);
 }

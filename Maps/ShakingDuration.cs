@@ -8,7 +8,7 @@ namespace QuakeO.Maps;
 internal readonly struct ShakingDuration(Earthquake quake)
 {
     private readonly double _sourceSeconds = SourceSeconds(quake.Magnitude);
-    private readonly double _depthSquared = quake.DepthKm * quake.DepthKm;
+    private readonly double _depthSquared = quake.DepthKm > 0 ? quake.DepthKm * quake.DepthKm : 0;
 
     private static double SourceSeconds(double magnitude)
     {

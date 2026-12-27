@@ -15,15 +15,16 @@
       <Setter Property="Background" Value="#0D1824" />
     </Style>
     <Style Selector="ListBoxItem">
-      <Setter Property="Padding" Value="15,8" />
-      <Setter Property="Margin" Value="0,2" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Padding" Value="15,4" />
+      <Setter Property="Margin" Value="0,1" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="FontSize" Value="15" />
     </Style>
   </Window.Styles>
   <Grid ColumnDefinitions="206,*" RowDefinitions="*,Auto" Background="#0D1824">
     <Border Background="#132233" BorderBrush="#26394A" BorderThickness="0,0,1,0" Padding="14,22,14,12">
-      <Grid RowDefinitions="Auto,Auto,*">
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
         <Image x:Name="SettingsBanner" Source="avares://QuakeO/QuakeO_banner.png"
                Height="74" Margin="0,3,0,17" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"
                AutomationProperties.Name="{x:Static loc:Strings.SettingsTitle}" />
@@ -35,6 +36,13 @@
             </ItemsPanelTemplate>
           </ListBox.ItemsPanel>
         </ListBox>
+        <StackPanel Grid.Row="3" Margin="0,8,0,0" Spacing="4">
+          <HyperlinkButton x:Name="UpdateLink" IsVisible="False" Foreground="#73E1C2"
+                           HorizontalAlignment="Center" Padding="0,4"
+                           ToolTip.Tip="{x:Static loc:Strings.OpenRelease}" />
+          <Button x:Name="About" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Padding="5,8" CornerRadius="6" />
+        </StackPanel>
       </Grid>
     </Border>
     <Grid Grid.Column="1" RowDefinitions="Auto,*" Margin="24,23,12,12">

@@ -5,6 +5,36 @@ namespace QuakeO.Services;
 
 internal static class LocalAlerts
 {
+    internal static int? StrongFocusIndex(IReadOnlyList<EarthquakeLifecycle> events, DateTimeOffset now)
+    {
+        if (events.Count < 2)
+            return null;
+
+        int? index = null;
+        LocalForecast? selected = null;
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (events[i].Local is not { Strong: true } candidate)
+                continue;
+
+            // Prefer the next S arrival. Once all have arrived, keep the most recent one.
+            if (selected is { } current && !TakesPriority(candidate, current, now))
+                continue;
+            selected = candidate;
+            index = i;
+        }
+        return index;
+    }
+
+    private static bool TakesPriority(LocalForecast candidate, LocalForecast current, DateTimeOffset now)
+    {
+        if (candidate.Arrival == current.Arrival)
+            return candidate.Band > current.Band;
+        if (current.Arrival <= now)
+            return candidate.Arrival > current.Arrival;
+        return candidate.Arrival > now && candidate.Arrival < current.Arrival;
+    }
+
     internal static EarthquakeSound? ForecastSound(LocalForecast? previous, LocalForecast? current)
         => current switch
         {
@@ -35,14 +65,12 @@ internal static class LocalAlerts
                 continue;
             if (local.Arrival > now)
             {
-                if (next?.Local is not { } first || local.Arrival < first.Arrival ||
-                    local.Arrival == first.Arrival && local.Band > first.Band)
+                if (next?.Local is not { } first || TakesPriority(local, first, now))
                     next = entry;
                 continue;
             }
 
-            if (latest is not { } previous || local.Arrival > previous.Arrival ||
-                local.Arrival == previous.Arrival && local.Band > previous.Band)
+            if (latest is not { } previous || TakesPriority(local, previous, now))
                 latest = local;
             if (entry.LocalSound(now) is { } arrival &&
                 (sound is null || arrival == EarthquakeSound.ArrivedStrong))

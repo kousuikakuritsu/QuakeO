@@ -18,10 +18,12 @@ public sealed record EarthquakeInformation(
     DateTimeOffset? ReportTimeUtc = null)
 {
     internal const string FlashTitle = "震度速報";
+    internal const string DetailTitle = "震源・震度情報";
+    internal bool IsVirtual { get; init; }
     internal string? JmaObservationTitle => Source != EarthquakeSource.Jma ? null : Title.Trim() switch
     {
         FlashTitle => FlashTitle,
-        "震源・震度情報" or "震源・震度に関する情報" => "震源・震度情報",
+        DetailTitle or "震源・震度に関する情報" => DetailTitle,
         _ => null
     };
     internal bool IsJmaFlash => JmaObservationTitle == FlashTitle;

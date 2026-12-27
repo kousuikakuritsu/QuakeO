@@ -28,12 +28,8 @@ internal sealed record LocationSettings(double Latitude, double Longitude,
             return value is >= 0 and <= 12 && value == Math.Truncate(value) ? (int)value : fallback;
         }
 
-        int ShindoBand(string key, int fallback)
-        {
-            var value = table.TryGetValue(key, out var raw) && raw is string text
-                ? Shindo.Parse(text.Replace('−', '-')) : Number(key);
-            return Shindo.GetBand(value) ?? fallback;
-        }
+        int ShindoBand(string key, int fallback) =>
+            table.TryGetValue(key, out var value) ? Shindo.ConfiguredBand(value) ?? fallback : fallback;
 
         var felt = Intensity("felt_intensity", 2);
         var shindo = ShindoBand("felt_shindo", 1);

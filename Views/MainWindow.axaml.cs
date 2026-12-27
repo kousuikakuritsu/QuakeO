@@ -19,6 +19,7 @@ public partial class MainWindow : Window
 
     private AppSettings _settings;
     private readonly ReplayClock _clock;
+    private readonly SimulationClock? _simulationClock;
     private readonly DispatcherTimer _timer;
     private readonly List<Earthquake> _earthquakes = new();
     private readonly List<EarthquakeLifecycle> _earthquakeLifecycles = new();
@@ -49,10 +50,16 @@ public partial class MainWindow : Window
     private bool _retryActivation;
     private bool _closed;
     private SimulationDialog? _simulationDialog;
+    private readonly VirtualEarthquakes? _virtual;
+    private readonly Queue<string> _virtualInformation = [];
     private Window? _pickOwner;
     private EarthquakeInformation? _focusedEarthquakeInformation;
+    private EarthquakeInformation? _liveBulletin;
     private bool _viewingHistory;
     private CancellationTokenSource? _observationRequest;
+    private sealed record DetailLookup(EarthquakeInformation Info, CancellationTokenSource Stop,
+        Task<IReadOnlyDictionary<string, byte>?> Result);
+    private readonly List<DetailLookup> _pendingDetails = [];
     private long _informationStartedAt;
     private const int ReconnectNoticeThreshold = 3;
     private bool _invalidWolfxAddress;
@@ -73,10 +80,15 @@ public partial class MainWindow : Window
     {
     }
 
-    public MainWindow(AppSettings settings)
+    public MainWindow(AppSettings settings, bool connectEarly = false)
     {
         _settings = settings;
-        _clock = new ReplayClock(settings.WolfxReplay);
+        _simulationClock = settings.Fictional ? new SimulationClock(TimeProvider.System) : null;
+        _clock = new ReplayClock(settings.WolfxReplay, _simulationClock);
+        // In the desktop app, overlap the handshake and cache read with synchronous map loading.
+        // UI work is dispatched back to this thread. Replay starts only after the window opens.
+        if (connectEarly && settings.Mode == RunMode.Normal)
+            StartWolfx();
         _audio = new EarthquakeAudioService(
             Path.Combine(AppContext.BaseDirectory, "SFX"),
             message => Dispatcher.UIThread.Post(() =>
@@ -86,6 +98,17 @@ public partial class MainWindow : Window
             }));
         _audio.Muted = settings.MutedSounds;
         InitializeComponent();
+        Ticker.ApplySettings(settings.NhkTicker);
+        Ticker.CurrentTsunamiNotice = info =>
+        {
+            var now = _clock.GetUtcNow();
+            if (!info.IsVirtual)
+                return TickerTsunami.FromReport(info, _tsunami, now);
+            if (_virtual?.Tsunamis.IsUnresolved(info.EventId) == true)
+                return null;
+            return _virtual?.Tsunamis.LevelFor(info.EventId, now) is { } level
+                ? TickerTsunami.FromLevel(level) : Strings.TickerNoTsunami;
+        };
         History.ApplySettings(settings);
         History.Selected += information =>
         {
@@ -97,6 +120,8 @@ public partial class MainWindow : Window
             if (_focusedEarthquakeInformation is null)
                 return;
             e.Handled = true;
+            StopObservations();
+            ClearTicker();
             DismissInformation();
         };
         ReplayCommandInput.AddHandler(InputElement.KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -108,14 +133,43 @@ public partial class MainWindow : Window
         }
 
         _map = this.FindControl<MapCanvas>("Map")!;
+        _map.SizeChanged += (_, _) => ArrangeTicker();
+        History.SizeChanged += (_, _) => ArrangeTicker();
         _map.EventClock = _clock.WaveClock;
+        FictionalBadge.IsVisible = settings.Fictional;
+        if (settings.Fictional)
+        {
+            _virtual = new VirtualEarthquakes(_map, QueueEarthquake);
+            _virtual.Information += ReceiveVirtualInformation;
+            _virtual.Tsunamis.Updated += report =>
+            {
+                if (report is null)
+                {
+                    if (_simulatedTsunami?.IsVirtual == true)
+                        DismissSimulatedTsunami();
+                }
+                else if (_simulatedTsunami is null or { IsVirtual: true })
+                    PublishSimulatedTsunami(report);
+            };
+            _virtual.Failed += error =>
+            {
+                Debug.WriteLine(error);
+                _stationStatus = Strings.FictionalFailure;
+                UpdateDebugStatus();
+            };
+            Deactivated += (_, _) =>
+            {
+                _map.RevealSources(false);
+                SetFastForward(false);
+            };
+        }
         _map.ConfigureLocation(settings);
         ConfigureCameraPanels();
         DebugPanel.IsVisible = settings.Debug;
         ClockRow.IsVisible = !settings.Debug;
         if (!settings.Debug)
             UpdateClock(_clock.GetUtcNow());
-        ReplayTimeText.IsVisible = settings.WolfxReplay;
+        ReplayTimeText.IsVisible = settings.WolfxReplay || settings.Fictional;
         _map.PointPicked += OnPointPicked;
         FpsText.IsVisible = settings.ShowFps;
         TsunamiPanel.ReservationChanged += UpdateHistoryInset;
@@ -135,9 +189,16 @@ public partial class MainWindow : Window
         _timer.Tick += (_, _) =>
         {
             var now = _clock.GetUtcNow();
+            if (Ticker.Active)
+            {
+                Ticker.Advance();
+                if (!Ticker.Active)
+                    ArrangeTicker();
+            }
             if (_kyoshinTask is not null)
                 UpdateStations();
             var waveNow = _clock.WaveClock.GetUtcNow();
+            _virtual?.Advance(waveNow);
             UpdateLocalAlerts(waveNow);
             AdvanceEarthquakeLifecycle(waveNow);
             if (_simulatedTsunami is null && _tsunami is not null && _tsunami.StatusAt(now) != _tsunamiStatus)
@@ -155,6 +216,8 @@ public partial class MainWindow : Window
             if (_settings.ShowFps || (_settings.Debug && _settings.WolfxReplay))
                 UpdateStatusCounters();
             AdvanceEarthquakeFocus();
+            if (_virtualInformation.Count > 0)
+                ShowNextVirtualInformation();
         };
         _timer.Start();
         Opened += OnOpened;
@@ -213,6 +276,7 @@ public partial class MainWindow : Window
             return;
         }
         e.Cancel = true;
+        _aboutWindow?.Close();
         _settingsWindow?.Close();
         _simulationDialog?.Close();
         _tsunamiDialog?.Close();
@@ -249,8 +313,35 @@ public partial class MainWindow : Window
         History.Margin = new Thickness(0, top, 0, 0);
     }
 
+    private void ClearTicker()
+    {
+        _liveBulletin = null;
+        Ticker.Clear();
+        ArrangeTicker();
+    }
+
+    private void ArrangeTicker()
+    {
+        TickerHost.IsVisible = Ticker.Active && _pickOwner is null;
+        // Keep both side panels in place if there is room between them. At narrow
+        // widths make space above the panels without resizing the map or its camera.
+        var side = Math.Max(EventCard.Width + 32, History.Bounds.Width) + 12;
+        var gap = _map.Bounds.Width - 2 * side;
+        var separate = TickerHost.IsVisible && gap < Ticker.Width * 0.75;
+        TickerHost.MaxWidth = separate || !TickerHost.IsVisible ? Ticker.Width : Math.Min(Ticker.Width, gap);
+        var inset = separate ? Ticker.Height + 12 : 0;
+        HistoryLayout.Margin = new Thickness(0, inset, 0, 0);
+        PanelLayout.Margin = new Thickness(32, Math.Max(32, inset), 32, 32);
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F2)
+        {
+            e.Handled = true;
+            OpenAbout();
+            return;
+        }
         if (_pickOwner is { } picker && e.Key is Key.Escape or Key.F1 or Key.F9)
         {
             e.Handled = true;
@@ -301,6 +392,18 @@ public partial class MainWindow : Window
             OpenTsunamiSimulation();
             return;
         }
+        if (e.Key == Key.Right && _simulationClock is not null && e.KeyModifiers == KeyModifiers.None)
+        {
+            SetFastForward(true);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Space && _virtual is not null)
+        {
+            _map.RevealSources(true);
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.F9)
         {
             return;
@@ -319,7 +422,7 @@ public partial class MainWindow : Window
         }
 
         _f9IsDown = true;
-        if (!_settings.SimulationEnabled)
+        if (!_settings.SimulationEnabled && _virtual is null)
         {
             _debugStatus.Text = Strings.SimulationDisabled;
             return;
@@ -339,8 +442,16 @@ public partial class MainWindow : Window
 
             if (dialog.CreatedEarthquake is { } earthquake)
             {
-                QueueEarthquake(earthquake);
-                _debugStatus.Text = Strings.SimulationStarted;
+                if (_virtual is not null)
+                {
+                    _virtual.Add(earthquake);
+                    _debugStatus.Text = Strings.FictionalStarted;
+                }
+                else
+                {
+                    QueueEarthquake(earthquake);
+                    _debugStatus.Text = Strings.SimulationStarted;
+                }
             }
         };
         dialog.Show(this);
@@ -411,6 +522,7 @@ public partial class MainWindow : Window
             ? Strings.PickSite
             : Strings.PickEpicenter;
         PickHint.IsVisible = true;
+        ArrangeTicker();
         History.IsVisible = false;
         ConnectionNotice.IsVisible = false;
         owner.Hide();
@@ -425,6 +537,7 @@ public partial class MainWindow : Window
         _map.CancelPointPicking();
         _pickOwner = null;
         PickHint.IsVisible = false;
+        ArrangeTicker();
         History.IsVisible = true;
     }
 
@@ -441,8 +554,27 @@ public partial class MainWindow : Window
             owner.Show(this);
     }
 
+    private void SetFastForward(bool fast)
+    {
+        if (_simulationClock is null || !_simulationClock.SetFast(fast, _earthquakes.Count > 0))
+            return;
+        FictionalLabel.Text = fast
+            ? string.Format(Strings.FictionalFast, _simulationClock.Rate)
+            : Strings.FictionalIndicator;
+    }
+
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Right && _simulationClock is not null)
+        {
+            SetFastForward(false);
+            e.Handled = true;
+        }
+        if (e.Key == Key.Space && _virtual is not null)
+        {
+            _map.RevealSources(false);
+            e.Handled = true;
+        }
         if (e.Key == Key.F9)
         {
             _f9IsDown = false;
@@ -457,11 +589,21 @@ public partial class MainWindow : Window
         }
 
         e.Handled = true;
+        _virtual?.Clear();
+        if (_virtual is not null)
+        {
+            if (_simulatedTsunami?.IsVirtual == true)
+                DismissSimulatedTsunami();
+            _virtualInformation.Clear();
+            ClearTicker();
+            if (_focusedEarthquakeInformation is { IsVirtual: true })
+                DismissInformation();
+        }
         var removed = 0;
         var focusRemoved = false;
         for (var index = _earthquakes.Count - 1; index >= 0; index--)
         {
-            if (_earthquakes[index].Source != EarthquakeSource.Simulation)
+            if (!_earthquakes[index].IsSimulation)
             {
                 continue;
             }
@@ -500,6 +642,8 @@ public partial class MainWindow : Window
         _earthquakes.RemoveAt(index);
         if (_earthquakes.Count == 0)
         {
+            if (_simulationClock?.Fast == true)
+                SetFastForward(true);
             History.SetAlertActive(false, _settings);
             _clock.SetWavesActive(false);
         }
@@ -520,6 +664,7 @@ public partial class MainWindow : Window
 
     private void RefreshAfterRemoval(bool focusRemoved, int? nextIndex = null)
     {
+        UpdateAlertPageNumber();
         UpdateLocalAlerts(_clock.WaveClock.GetUtcNow());
         // Refresh the map once, even when F10 removes several simulations.
         if (_earthquakes.Count == 0 && _focusedEarthquakeInformation is null)
@@ -531,6 +676,8 @@ public partial class MainWindow : Window
         }
 
         _map.SetEarthquakes(_earthquakes);
+        if (TryFocusStrongAlert())
+            return;
         if (_focusedEarthquakeInformation is not null)
         {
             if (focusRemoved)
@@ -552,6 +699,8 @@ public partial class MainWindow : Window
     {
         // Showing a hidden window raises Opened again. Keep the existing feeds.
         Opened -= OnOpened;
+        if (_virtual is not null)
+            return;
         if (_settings.JmaFlashEnabled)
         {
             _flashCancellation = new CancellationTokenSource();
@@ -587,7 +736,18 @@ public partial class MainWindow : Window
                 }, token);
             });
         }
-        if (_settings.WolfxEnabled)
+        StartWolfx();
+        if (_invalidWolfxAddress)
+        {
+            ConnectionHint.Text = Strings.InvalidEndpointHint;
+            UpdateConnectionNotice();
+        }
+        UpdateDebugStatus();
+    }
+
+    private void StartWolfx()
+    {
+        if (_settings.WolfxEnabled && _wolfxClient is null && !_invalidWolfxAddress)
         {
             try
             {
@@ -612,24 +772,37 @@ public partial class MainWindow : Window
                     _settings.JmaTsunamiEnabled
                         ? report => Dispatcher.UIThread.Post(() => ReceiveTsunami(report))
                         : null,
-                    entries => Dispatcher.UIThread.Post(() =>
-                    {
-                        if (!_closed)
-                            History.Record(_settings, entries);
-                    }));
+                    entries => PostHistory(entries, preview: false),
+                    historyCacheDirectory: AppSettings.CacheDirectory);
                 _wolfxClient = client;
                 _wolfxCancellation = new CancellationTokenSource();
-                _wolfxTask = Task.Run(() => client.RunAsync(_wolfxCancellation.Token));
+                var token = _wolfxCancellation.Token;
+                _wolfxTask = Task.Run(() => client.RunAsync(token));
+                if (client.HistoryCache is { } cache)
+                {
+                    _ = Task.Run(() =>
+                    {
+                        PostHistory(cache.Load(cenc: false), preview: true);
+                        PostHistory(cache.Load(cenc: true), preview: true);
+                    }, token);
+                }
             }
             catch (ArgumentException)
             {
-                ConnectionHint.Text = Strings.InvalidEndpointHint;
                 _invalidWolfxAddress = true;
-                UpdateConnectionNotice();
             }
         }
+    }
 
-        UpdateDebugStatus();
+    private void PostHistory(EarthquakeInformation[] entries, bool preview)
+    {
+        if (entries.Length == 0)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_closed)
+                History.RecordSnapshot(_settings, entries, preview);
+        });
     }
 
     private void OpenTsunamiSimulation()
@@ -649,25 +822,39 @@ public partial class MainWindow : Window
             _debugStatus.Text = Strings.ActiveTsunami;
             return;
         }
-        var dialog = new TsunamiSimulationDialog(names, _simulatedTsunami, _clock, _settings.ShowTsunamiForecast, report =>
-        {
-            var now = _clock.GetUtcNow();
-            _simulatedTsunami = report;
-            NotifyTsunami(_simulationSounds, report, now);
-            ShowTsunami(report, now);
-        }, ClearSimulatedTsunami);
+        var dialog = new TsunamiSimulationDialog(names, _simulatedTsunami, _clock, _settings.ShowTsunamiForecast,
+            PublishSimulatedTsunami, ClearSimulatedTsunami);
         _tsunamiDialog = dialog;
         dialog.Closed += (_, _) => _tsunamiDialog = null;
         dialog.Show(this);
     }
 
+    private void PublishSimulatedTsunami(TsunamiReport report)
+    {
+        // An explicit F11 edit takes ownership until the simulation is cleared.
+        if (!report.IsVirtual)
+            _virtual?.Tsunamis.Clear();
+        var now = _clock.GetUtcNow();
+        _simulatedTsunami = report;
+        NotifyTsunami(_simulationSounds, report, now);
+        ShowTsunami(report, now);
+    }
+
     private void ClearSimulatedTsunami()
+    {
+        _virtual?.Tsunamis.Clear();
+        DismissSimulatedTsunami();
+    }
+
+    private void DismissSimulatedTsunami()
     {
         if (_simulatedTsunami is null)
             return;
+        var active = _simulatedTsunami.Status == TsunamiStatus.Active;
         _simulatedTsunami = null;
         _simulationSounds = new();
-        _audio.Play(EarthquakeSound.TsunamiClear);
+        if (active)
+            _audio.Play(EarthquakeSound.TsunamiClear);
         if (_tsunami is not null)
             ShowTsunami(_tsunami, _clock.GetUtcNow());
         else
@@ -721,6 +908,11 @@ public partial class MainWindow : Window
     {
         _tsunamiStatus = report.StatusAt(now);
         var areas = report.VisibleAreas(_tsunamiStatus, _settings.ShowTsunamiForecast);
+        if (report.IsVirtual && areas.Length != report.Areas.Length)
+        {
+            var names = areas.Select(a => a.Name).ToHashSet();
+            report = report with { Observations = report.Observations.Where(o => names.Contains(o.Name)).ToArray() };
+        }
         var missing = _map.SetTsunamiAreas(areas);
         TsunamiPanel.Update(_settings, report, _tsunamiStatus, areas, missing, _simulatedTsunami is not null, now);
     }
@@ -770,7 +962,7 @@ public partial class MainWindow : Window
         ClockText.Foreground = wolfx ? Brushes.Red : stations ? Brushes.Yellow : Brushes.White;
         ReplayTimeText.Foreground = _settings.WolfxReplay && !wolfx
             ? Brush.Parse("#FFD166") : ClockText.Foreground;
-        ReplayTimeText.IsVisible = _settings.WolfxReplay || wolfx || stations || jma;
+        ReplayTimeText.IsVisible = _settings.WolfxReplay || _settings.Fictional || wolfx || stations || jma;
         JmaOfflineText.IsVisible = jma;
         _lastDisplaySecond = long.MinValue;
         if (_settings.Debug && !_settings.WolfxReplay && ReplayTimeText.IsVisible)
@@ -829,11 +1021,6 @@ public partial class MainWindow : Window
             var upgraded = !previous.IsWarning && earthquake.IsWarning;
             var revisedLocal = _map.Site?.Estimate(earthquake);
             NotifyForecast(upgraded, _earthquakeLifecycles[existingIndex].Local, revisedLocal);
-            if (earthquake.IsWarning)
-            {
-                _focusedEarthquakeInformation = null;
-            }
-
             var reportSound = earthquake.IsFinal
                 ? EarthquakeSound.Final
                 : EarthquakeSound.Update;
@@ -859,6 +1046,8 @@ public partial class MainWindow : Window
             _earthquakeLifecycles[existingIndex].UpdateLocal(revisedLocal);
             UpdateLocalAlerts(_clock.WaveClock.GetUtcNow());
             _map.SetEarthquakes(_earthquakes);
+            if (TryFocusStrongAlert(existingIndex))
+                return;
             if (upgraded || (wasInformationFocused && earthquake.IsWarning))
             {
                 FocusEarthquake(existingIndex, smoothTransition: true);
@@ -882,7 +1071,6 @@ public partial class MainWindow : Window
         NotifyForecast(earthquake.IsWarning, null, initialLocal);
         if (earthquake.IsWarning)
         {
-            _focusedEarthquakeInformation = null;
             if (earthquake.IsFinal)
             {
                 _audio.PlayTogether(
@@ -905,6 +1093,9 @@ public partial class MainWindow : Window
         }
 
         _earthquakes.Add(earthquake);
+        if (_earthquakes.Count == 1 && _simulationClock?.Fast == true)
+            SetFastForward(true);
+        UpdateAlertPageNumber();
         History.SetAlertActive(true, _settings);
         _clock.SetWavesActive(true);
         var lifecycle = new EarthquakeLifecycle(_map.GetMaximumAffectedRegionDistanceKm(earthquake));
@@ -913,6 +1104,8 @@ public partial class MainWindow : Window
         _earthquakeLifecycles.Add(lifecycle);
         UpdateLocalAlerts(_clock.WaveClock.GetUtcNow());
         _map.SetEarthquakes(_earthquakes);
+        if (TryFocusStrongAlert())
+            return;
         if (!informationWasFocused || _viewingHistory || earthquake.IsWarning)
         {
             FocusEarthquake(
@@ -1012,6 +1205,53 @@ public partial class MainWindow : Window
             RefreshAfterRemoval(nextFocus.HasValue, nextFocus);
     }
 
+    private void ReceiveVirtualInformation(EarthquakeInformation info)
+    {
+        var previous = History.Find(info.EventId);
+        History.Record(_settings, [info]);
+        if (previous is not null && previous.IsJmaFlash == info.IsJmaFlash)
+        {
+            // Late instruments revise the stored bulletin without repeating
+            // its sound, moving the camera or extending the display timer.
+            if (_focusedEarthquakeInformation is { } current && current.EventId == info.EventId &&
+                current.IsJmaFlash == info.IsJmaFlash)
+            {
+                _focusedEarthquakeInformation = info;
+                _map.RefreshVirtualObservations(info);
+                EventCard.ShowInformation(_settings, info, _map.FlashAreas, _map.FlashPeak);
+            }
+            if (info.IsJmaIntensityReport)
+            {
+                var wasActive = Ticker.Active;
+                Ticker.AppendVirtualAreas(previous, info, _map.JapanAreaNames);
+                if (!wasActive && Ticker.Active)
+                    ArrangeTicker();
+            }
+            return;
+        }
+
+        _audio.Play(EarthquakeSound.Information);
+        if (info.IsJmaIntensityReport && info.Observations is { } bands)
+        {
+            Ticker.Start(info, bands, _map.JapanAreaNames);
+            ArrangeTicker();
+        }
+        // The agencies can report on the same tick. Queue the cards separately
+        // and resolve the latest snapshot when each one actually gets focus.
+        if (!_virtualInformation.Contains(info.EventId))
+            _virtualInformation.Enqueue(info.EventId);
+        ShowNextVirtualInformation();
+    }
+
+    private void ShowNextVirtualInformation()
+    {
+        if ((_focusedEarthquakeInformation is not null && !_viewingHistory) ||
+            LocalAlerts.StrongFocusIndex(_earthquakeLifecycles, _clock.WaveClock.GetUtcNow()) is not null)
+            return;
+        if (_virtualInformation.TryDequeue(out var id) && History.Find(id) is { } info)
+            ShowInformation(info, fromHistory: false);
+    }
+
     private void FocusEarthquakeInformation(EarthquakeInformation information)
     {
         if (_closed)
@@ -1020,7 +1260,7 @@ public partial class MainWindow : Window
         {
             // Wolfx may arrive first. Fill in a still-visible flash without
             // replaying its sound or resetting its display timer.
-            if (_focusedEarthquakeInformation is { IsJmaFlash: true } current &&
+            if (_liveBulletin is { IsJmaFlash: true } current &&
                 current.EventId == information.EventId && information.Observations is not null)
             {
                 StopObservations();
@@ -1035,19 +1275,35 @@ public partial class MainWindow : Window
 
     private void ShowInformation(EarthquakeInformation information, bool fromHistory)
     {
+        if (!fromHistory && !information.IsVirtual)
+            _audio.Play(EarthquakeSound.Information);
         StopObservations();
+        if (!information.IsVirtual || fromHistory)
+            ClearTicker();
+        if (!information.IsVirtual && !fromHistory && information.IsJmaIntensityReport)
+            _liveBulletin = information;
+        if (TryFocusStrongAlert())
+        {
+            if (_liveBulletin is not null)
+                _ = ShowObservationsAsync(information);
+            return;
+        }
+
         _viewingHistory = fromHistory;
         _focusedEarthquakeInformation = information;
+        UpdateAlertPageNumber();
         _informationStartedAt = Stopwatch.GetTimestamp();
         _map.TransitionToEarthquakeInformation(
             information,
             _settings.EarthquakeFocusTransitionSeconds, fromHistory);
-        if (!fromHistory)
-            _audio.Play(EarthquakeSound.Information);
-
-        EventCard.ShowInformation(_settings, information);
+        EventCard.ShowInformation(_settings, information, _map.FlashAreas, _map.FlashPeak);
         EarthquakePanel.IsVisible = true;
-        if (information.IsJmaIntensityReport)
+        if (information.IsVirtual)
+        {
+            ObservationStatus.Text = information.Source == EarthquakeSource.Jma ? Strings.VirtualShindo : Strings.VirtualIntensity;
+            ObservationStatus.IsVisible = true;
+        }
+        else if (information.IsJmaIntensityReport)
             _ = ShowObservationsAsync(information);
         else if (fromHistory)
         {
@@ -1056,34 +1312,88 @@ public partial class MainWindow : Window
         }
     }
 
-    private void StopObservations()
+    private void StopObservations(bool keepLive = false)
     {
+        ObservationStatus.IsVisible = false;
+        // A live bulletin can finish its crawl after an EEW takes the camera back.
+        if (keepLive && _liveBulletin is not null)
+            return;
         _observationRequest?.Cancel();
         _observationRequest = null;
-        ObservationStatus.IsVisible = false;
     }
+
+    // A live lookup belongs to the bulletin, not to the shorter camera timer.
+    // Reopening the same history row joins the running lookup.
+    private async Task<IReadOnlyDictionary<string, byte>?> LoadDetailAsync(EarthquakeInformation info,
+        CancellationToken displayToken)
+    {
+        var existing = _pendingDetails.Find(p => p.Info.EventId == info.EventId);
+        if (existing?.Info == info)
+            return await existing.Result;
+        if (!ReferenceEquals(_liveBulletin, info))
+            return await Task.Run(() => JmaObservations.LoadAsync(info, displayToken), displayToken);
+
+        if (existing is not null || _pendingDetails.Count >= 4)
+        {
+            var obsolete = existing ?? _pendingDetails[0];
+            _pendingDetails.Remove(obsolete);
+            obsolete.Stop.Cancel();
+        }
+        using var stop = new CancellationTokenSource();
+        var token = stop.Token;
+        var lookup = new DetailLookup(info, stop,
+            Task.Run(() => JmaObservations.LoadAsync(info, token, liveDetail: true), token));
+        _pendingDetails.Add(lookup);
+        try
+        {
+            return await lookup.Result;
+        }
+        finally
+        {
+            _pendingDetails.Remove(lookup);
+        }
+    }
+
+    private string PendingObservationStatus(bool fetching) =>
+        _map.ShowingInformationEstimate ? Strings.ModelEstimate : fetching ? Strings.JapanFetching : Strings.JapanMissing;
 
     private async Task ShowObservationsAsync(EarthquakeInformation info,
         IReadOnlyDictionary<string, byte>? supplied = null)
     {
         using var request = new CancellationTokenSource();
         _observationRequest = request;
-        ObservationStatus.Text = _map.ShowingInformationEstimate ? Strings.ModelEstimate : Strings.JapanFetching;
-        ObservationStatus.IsVisible = true;
+        if (ReferenceEquals(_focusedEarthquakeInformation, info))
+        {
+            ObservationStatus.Text = PendingObservationStatus(fetching: true);
+            ObservationStatus.IsVisible = true;
+        }
         try
         {
-            var bands = supplied ?? info.Observations ?? await Task.Run(
-                () => JmaObservations.LoadAsync(info, request.Token), request.Token);
-            if (_closed || request.IsCancellationRequested || !ReferenceEquals(_focusedEarthquakeInformation, info))
+            var bands = supplied ?? info.Observations;
+            if (bands is not { Count: > 0 } && !_settings.Fictional)
+                bands = !_settings.WolfxReplay && info.JmaObservationTitle == EarthquakeInformation.DetailTitle
+                    ? await LoadDetailAsync(info, request.Token)
+                    : await Task.Run(() => JmaObservations.LoadAsync(info, request.Token), request.Token);
+            if (_closed)
+                return;
+            if (bands is { Count: > 0 } && info.Observations is not { Count: > 0 })
+                History.RememberObservations(info, bands);
+            if (request.IsCancellationRequested)
+                return;
+            if (bands is { Count: > 0 } && ReferenceEquals(_liveBulletin, info))
+            {
+                Ticker.Start(info, bands, _map.JapanAreaNames);
+                ArrangeTicker();
+                _liveBulletin = null;
+            }
+            if (!ReferenceEquals(_focusedEarthquakeInformation, info))
                 return;
             var shown = bands is not null && _map.ShowObservations(info, bands);
-            ObservationStatus.Text = shown ? Strings.JapanObserved : _map.ShowingInformationEstimate ? Strings.ModelEstimate : Strings.JapanMissing;
-            if (shown && bands is not null && info.Observations is null)
-                History.RememberObservations(info, bands);
+            ObservationStatus.Text = shown ? Strings.JapanObserved : PendingObservationStatus(fetching: false);
             if (info.IsJmaFlash && shown && bands is not null)
                 EventCard.ShowInformation(_settings, info, _map.FlashAreas, bands.Values.Max());
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (OperationCanceledException) { }
         finally
         {
             if (ReferenceEquals(request, _observationRequest))
@@ -1091,8 +1401,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool TryFocusStrongAlert(int updatedIndex = -1)
+    {
+        if (_map.Site is null ||
+            LocalAlerts.StrongFocusIndex(_earthquakeLifecycles, _clock.WaveClock.GetUtcNow()) is not int index)
+            return false;
+
+        // Keep the camera and event card on the same report without restarting a transition on each tick.
+        if (_focusedEarthquakeInformation is not null || index != _focusedEarthquakeIndex)
+            FocusEarthquake(index, smoothTransition: true);
+        else if (index == updatedIndex)
+            ShowEarthquake(_earthquakes[index], smoothTransition: _map.IsCameraTransitioning);
+        return true;
+    }
+
     private void AdvanceEarthquakeFocus()
     {
+        if (TryFocusStrongAlert())
+            return;
+
         if (_focusedEarthquakeInformation is not null)
         {
             if (_viewingHistory)
@@ -1155,7 +1482,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        StopObservations();
+        StopObservations(keepLive: true);
         _viewingHistory = false;
         _focusedEarthquakeInformation = null;
         _focusedEarthquakeIndex = -1;
@@ -1165,16 +1492,26 @@ public partial class MainWindow : Window
 
     private void FocusEarthquake(int index, bool smoothTransition = false)
     {
-        StopObservations();
+        StopObservations(keepLive: true);
         _viewingHistory = false;
         _focusedEarthquakeInformation = null;
         _focusedEarthquakeIndex = index;
+        UpdateAlertPageNumber();
         ShowEarthquake(_earthquakes[index], smoothTransition);
         var transitionSeconds = smoothTransition
             ? _settings.EarthquakeFocusTransitionSeconds
             : 0;
         _nextFocusChangeAt = DateTimeOffset.UtcNow.AddSeconds(
             _settings.EarthquakeFocusSeconds + transitionSeconds);
+    }
+
+    private void UpdateAlertPageNumber()
+    {
+        var count = _earthquakes.Count;
+        var visible = count > 1 && _focusedEarthquakeInformation is null &&
+                      (uint)_focusedEarthquakeIndex < (uint)count;
+        AlertPageNumber.Text = visible ? string.Format(Strings.PageCount, _focusedEarthquakeIndex + 1, count) : "";
+        AlertPageNumber.IsVisible = visible;
     }
 
     private void ShowIdleEarthquakeDisplay() => EarthquakePanel.IsVisible = false;
@@ -1234,8 +1571,13 @@ public partial class MainWindow : Window
     private async void OnClosed(object? sender, EventArgs e)
     {
         _closed = true;
+        _virtual?.Clear();
+        _releaseCheck?.Cancel();
+        _aboutWindow?.Close();
         _settingsWindow?.Close();
         StopObservations();
+        foreach (var lookup in _pendingDetails.ToArray())
+            lookup.Stop.Cancel();
         LayoutUpdated -= UpdateCameraPanels;
         _alertWindowTimer.Stop();
         _timer.Stop();
