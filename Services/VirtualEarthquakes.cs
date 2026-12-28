@@ -7,11 +7,14 @@ namespace QuakeO.Services;
 // location estimates only through the tasks polled here, never via posted alerts.
 internal sealed class VirtualEarthquakes
 {
-    private sealed class Scenario(Earthquake source, Task<VirtualNetwork>? japan, Task<VirtualNetwork>? china)
+    private sealed class Scenario(Earthquake source, Task<VirtualNetwork>? japan, Task<VirtualNetwork>? china,
+        Task<VirtualNetwork>? taiwan)
     {
         internal readonly Earthquake Source = source;
         internal Task<VirtualNetwork>? Japan = japan;
         internal Task<VirtualNetwork>? China = china;
+        internal Task<VirtualNetwork>? Taiwan = taiwan;
+        internal VirtualNetwork? Cwa;
         internal VirtualNetwork? Jma;
         internal VirtualNetwork? Cenc;
     }
@@ -22,24 +25,32 @@ internal sealed class VirtualEarthquakes
     internal event Action<EarthquakeInformation>? Information;
     internal VirtualTsunamis Tsunamis { get; }
     private readonly KyoshinStation[] _sites;
+    private readonly KyoshinStation[] _taiwanSites;
+    private readonly KyoshinStation[] _displaySites;
     private readonly List<Scenario> _events = [];
     private readonly List<VirtualNetwork> _pendingReports = [];
+    // The warning lifetime is independent of wave propagation and late bulletins.
+    private readonly Dictionary<string, VirtualNetwork> _mainlandAlerts = [];
+    private bool _showMainlandStations;
     private readonly Dictionary<KyoshinStation, int> _countyIndices = [];
     private KyoshinStation[] _counties = [];
-    private KyoshinFrame? _japanFrame;
+    private KyoshinFrame? _shindoFrame;
     private KyoshinFrame? _chinaFrame;
     private CancellationTokenSource? _stop;
     private DateTimeOffset _nextFrame;
     private int _sequence;
 
-    internal VirtualEarthquakes(MapCanvas map, Action<Earthquake> publish)
+    internal VirtualEarthquakes(MapCanvas map, Action<Earthquake> publish, bool showMainlandStations)
     {
         _map = map;
         _publish = publish;
+        _showMainlandStations = showMainlandStations;
         Tsunamis = new VirtualTsunamis(map.CreateVirtualOcean());
         Tsunamis.Failed += error => Failed?.Invoke(error);
         _sites = KyoshinMonitor.LoadReference().Where(p => p is [>= -90 and <= 90, >= -180 and <= 180])
             .Select(p => new KyoshinStation(p[0], p[1])).Distinct().ToArray();
+        _taiwanSites = map.IntensityLayers.SelectMany(layer => layer.TaiwanSites()).Distinct().ToArray();
+        _displaySites = [.. _sites, .. _taiwanSites];
         DrawFrame(DateTimeOffset.UtcNow);
     }
 
@@ -57,12 +68,13 @@ internal sealed class VirtualEarthquakes
             return Task.Run(() =>
             {
                 var network = new VirtualNetwork(layer, EventId(scale));
-                network.Observe(source, _sites, token, _map.IsLand);
+                network.Observe(source, scale == IntensityRegionScale.TaiwanCwa ? _taiwanSites : _sites,
+                    token, _map.IsLand);
                 return network;
             }, token);
         }
         _events.Add(new Scenario(source, Observe(IntensityRegionScale.JapanShindo),
-            Observe(IntensityRegionScale.ChinaMacroseismic)));
+            Observe(IntensityRegionScale.ChinaMacroseismic), Observe(IntensityRegionScale.TaiwanCwa)));
         _map.SetHiddenSources(_events.Select(x => x.Source));
     }
 
@@ -85,29 +97,27 @@ internal sealed class VirtualEarthquakes
         {
             var entry = _events[i];
             Receive(ref entry.Japan, ref entry.Jma);
-            changed |= Receive(ref entry.China, ref entry.Cenc);
+            Receive(ref entry.China, ref entry.Cenc);
+            Receive(ref entry.Taiwan, ref entry.Cwa);
+            Report(entry.Cwa, now);
             Report(entry.Jma, now);
             Report(entry.Cenc, now);
             bool Finished(VirtualNetwork? network) => network is null || now >= network.End;
-            if (entry.Japan is null && entry.China is null && Finished(entry.Jma) && Finished(entry.Cenc))
+            if (entry.Japan is null && entry.China is null && entry.Taiwan is null &&
+                Finished(entry.Jma) && Finished(entry.Cenc) && Finished(entry.Cwa))
             {
                 if (entry.Jma is { AwaitingReport: true } japan)
                     _pendingReports.Add(japan);
                 if (entry.Cenc is { AwaitingReport: true } china)
                     _pendingReports.Add(china);
+                if (entry.Cwa is { AwaitingReport: true } taiwan)
+                    _pendingReports.Add(taiwan);
                 _events.RemoveAt(i);
                 changed = true;
             }
         }
         if (changed)
-        {
             _map.SetHiddenSources(_events.Select(x => x.Source));
-            _countyIndices.Clear();
-            foreach (var entry in _events)
-                foreach (var signal in entry.Cenc?.Signals ?? [])
-                    _countyIndices.TryAdd(signal.Site, _countyIndices.Count);
-            _counties = _countyIndices.Keys.ToArray();
-        }
         if (changed || now >= _nextFrame)
         {
             DrawFrame(now);
@@ -117,17 +127,16 @@ internal sealed class VirtualEarthquakes
 
     // A failed calculation at one network must not discard the other network's
     // measurements or cancel unrelated earthquakes.
-    private bool Receive(ref Task<VirtualNetwork>? pending, ref VirtualNetwork? network)
+    private void Receive(ref Task<VirtualNetwork>? pending, ref VirtualNetwork? network)
     {
         if (pending is not { IsCompleted: true } completed)
-            return false;
+            return;
         pending = null;
         if (completed.Exception is { } error)
             Failed?.Invoke(error.GetBaseException());
         if (!completed.IsCompletedSuccessfully)
-            return false;
+            return;
         network = completed.Result;
-        return true;
     }
 
     private void Report(VirtualNetwork? network, DateTimeOffset now)
@@ -149,40 +158,94 @@ internal sealed class VirtualEarthquakes
             return;
         }
         if (result is not null)
+        {
             _publish(result);
+            if (result is { Source: EarthquakeSource.Cenc, EventId: { } id } &&
+                _mainlandAlerts.TryAdd(id, network) && _showMainlandStations)
+                RebuildMainlandStations(now);
+        }
         if (info is not null)
             Information?.Invoke(info);
     }
 
     private void DrawFrame(DateTimeOffset now)
     {
-        var japan = new byte[_sites.Length];
-        Array.Fill(japan, (byte)3);
-        var china = new byte[_counties.Length];
-        foreach (var entry in _events)
+        // Shared shindo renderer only. The two inversions never share picks.
+        var levels = new byte[_displaySites.Length];
+        Array.Fill(levels, KyoshinFrame.SimulatedQuiet);
+        void Merge(VirtualNetwork? network, int offset)
         {
-            foreach (var signal in entry.Jma?.Signals ?? [])
+            if (network is null)
+                return;
+            foreach (var signal in network.Signals)
             {
                 var band = signal.Level(now);
-                var code = band switch { 0 => 3, <= 4 => 6 + 2 * band, _ => 11 + band };
-                japan[signal.Index] = Math.Max(japan[signal.Index], (byte)code);
+                var code = band switch { 0 => KyoshinFrame.SimulatedQuiet, <= 4 => 6 + 2 * band, _ => 11 + band };
+                var index = offset + signal.Index;
+                levels[index] = Math.Max(levels[index], (byte)code);
             }
-            foreach (var signal in entry.Cenc?.Signals ?? [])
+        }
+        foreach (var entry in _events)
+        {
+            Merge(entry.Jma, 0);
+            Merge(entry.Cwa, _sites.Length);
+        }
+        if (_shindoFrame is null || !levels.AsSpan().SequenceEqual(_shindoFrame.Levels))
+        {
+            _shindoFrame = new KyoshinFrame(now, _displaySites, levels);
+            _map.SetKyoshinFrame(_displaySites.Length == 0 ? null : _shindoFrame);
+        }
+        if (_counties.Length > 0)
+            DrawMainlandStations(now);
+    }
+
+    internal void SetMainlandStationsVisible(bool visible)
+    {
+        _showMainlandStations = visible;
+        RebuildMainlandStations(_map.EventClock.GetUtcNow());
+    }
+
+    internal void EndAlert(Earthquake alert)
+    {
+        if (alert.EventId is not { } id || !_mainlandAlerts.Remove(id, out var network))
+            return;
+        network.EndMainlandAlert();
+        if (_showMainlandStations)
+            RebuildMainlandStations(_map.EventClock.GetUtcNow());
+    }
+
+    private void RebuildMainlandStations(DateTimeOffset now)
+    {
+        _countyIndices.Clear();
+        if (!_showMainlandStations || _mainlandAlerts.Count == 0)
+        {
+            _counties = [];
+            _chinaFrame = null;
+            _map.SetMainlandStations(null);
+            return;
+        }
+
+        foreach (var network in _mainlandAlerts.Values)
+            foreach (var signal in network.Signals)
+                _countyIndices.TryAdd(signal.Site, _countyIndices.Count);
+        _counties = _countyIndices.Keys.ToArray();
+        DrawMainlandStations(now);
+    }
+
+    private void DrawMainlandStations(DateTimeOffset now)
+    {
+        var china = new byte[_counties.Length];
+        foreach (var network in _mainlandAlerts.Values)
+            foreach (var signal in network.Signals)
             {
                 var index = _countyIndices[signal.Site];
                 china[index] = Math.Max(china[index], (byte)signal.Level(now));
             }
-        }
-        if (_japanFrame is null || !japan.AsSpan().SequenceEqual(_japanFrame.Levels))
-        {
-            _japanFrame = new KyoshinFrame(now, _sites, japan);
-            _map.SetKyoshinFrame(_sites.Length == 0 ? null : _japanFrame);
-        }
         if (_chinaFrame is null || !ReferenceEquals(_counties, _chinaFrame.Stations) ||
             !china.AsSpan().SequenceEqual(_chinaFrame.Levels))
         {
             _chinaFrame = new KyoshinFrame(now, _counties, china);
-            _map.SetMainlandStations(china.Length == 0 ? null : _chinaFrame);
+            _map.SetMainlandStations(_chinaFrame);
         }
     }
 
@@ -194,8 +257,8 @@ internal sealed class VirtualEarthquakes
         _stop = null;
         _events.Clear();
         _pendingReports.Clear();
-        _countyIndices.Clear();
-        _counties = [];
+        _mainlandAlerts.Clear();
+        RebuildMainlandStations(_map.EventClock.GetUtcNow());
         _map.SetHiddenSources([]);
         DrawFrame(DateTimeOffset.UtcNow);
     }

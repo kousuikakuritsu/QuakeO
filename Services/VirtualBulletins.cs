@@ -13,8 +13,15 @@ internal sealed class VirtualBulletins(IntensityRegionLayer layer, string eventI
     // JMA: https://www.jma.go.jp/jma/kishou/know/faq/faq27.html
     private readonly DateTimeOffset _flashTarget = exerciseOrigin.AddSeconds(90);
     private readonly DateTimeOffset _detailTarget = exerciseOrigin.AddMinutes(5);
-    private readonly int _collectionSeconds = layer.Scale == IntensityRegionScale.JapanShindo ? 30 : 90;
+    // Exercise collection windows measured from the first S arrival.
+    private readonly int _collectionSeconds = layer.Scale switch
+    {
+        IntensityRegionScale.JapanShindo => 30,
+        IntensityRegionScale.TaiwanCwa => 120,
+        _ => 150
+    };
     private readonly bool _japan = layer.Scale == IntensityRegionScale.JapanShindo;
+    private readonly bool _mainland = layer.Scale == IntensityRegionScale.ChinaMacroseismic;
     private readonly VirtualNetwork.Signal[] _arrivals = signals.OrderBy(s => s.S).ToArray();
     private readonly Dictionary<string, byte> _peaks = new(StringComparer.Ordinal);
     private int _received;
@@ -86,12 +93,17 @@ internal sealed class VirtualBulletins(IntensityRegionLayer layer, string eventI
             var quake = task.GetAwaiter().GetResult() ?? previous;
             if (quake is null)
                 return null;
-            _detail = new EarthquakeInformation(eventId,
-                _japan ? EarthquakeInformation.DetailTitle : Strings.CencEvent, quake.Title,
+            var title = quake.Source switch
+            {
+                EarthquakeSource.Jma => EarthquakeInformation.DetailTitle,
+                EarthquakeSource.Cwa => Strings.CwaReport,
+                _ => Strings.CencEvent
+            };
+            _detail = new EarthquakeInformation(eventId, title, quake.Title,
                 quake.Magnitude.ToString("F1", CultureInfo.InvariantCulture),
                 FormattableString.Invariant($"{quake.DepthKm:0}km"),
-                _japan ? null : layer.EstimateAtPoint(quake, 0, -1).ToString(CultureInfo.InvariantCulture),
-                _japan ? null : Strings.CencAutomatic, quake.Latitude, quake.Longitude,
+                _mainland ? layer.EstimateAtPoint(quake, 0, -1).ToString(CultureInfo.InvariantCulture) : null,
+                _mainland ? Strings.CencAutomatic : null, quake.Latitude, quake.Longitude,
                 quake.OriginTimeUtc, now, quake.Source, now)
             { IsVirtual = true };
         }
@@ -100,13 +112,13 @@ internal sealed class VirtualBulletins(IntensityRegionLayer layer, string eventI
             return null;
         _changed = false;
         _nextRevision = now.AddSeconds(5);
-        // Late station readings revise the county map, not the located epicentral intensity.
-        // History, map and ticker retain immutable snapshots, not the working dictionary.
+        // CENC keeps the epicentral intensity. JMA and CWA report the highest
+        // observed band across their own areas, including late arrivals.
         _detail = _detail with
         {
             PublishedAtUtc = now,
             ReportTimeUtc = now,
-            MaximumIntensity = _japan ? Shindo.Labels[_peaks.Values.Max()] : _detail.MaximumIntensity,
+            MaximumIntensity = _mainland ? _detail.MaximumIntensity : Shindo.Labels[_peaks.Values.Max()],
             Observations = new Dictionary<string, byte>(_peaks)
         };
         return _detail;

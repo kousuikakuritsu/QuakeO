@@ -20,6 +20,7 @@ public sealed record EarthquakeInformation(
     internal const string FlashTitle = "震度速報";
     internal const string DetailTitle = "震源・震度情報";
     internal bool IsVirtual { get; init; }
+    internal bool UsesShindo => Source is EarthquakeSource.Jma or EarthquakeSource.Cwa;
     internal string? JmaObservationTitle => Source != EarthquakeSource.Jma ? null : Title.Trim() switch
     {
         FlashTitle => FlashTitle,
@@ -48,6 +49,9 @@ public sealed record EarthquakeInformation(
             return null;
 
         return new Earthquake(Location, m, km, Latitude, Longitude, OriginTimeUtc, Title,
-            EventId: EventId, IsWarning: false, Source: Source);
+            EventId: EventId, IsWarning: false, Source: Source)
+        {
+            IsVirtualReport = IsVirtual
+        };
     }
 }

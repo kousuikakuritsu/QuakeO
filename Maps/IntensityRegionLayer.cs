@@ -167,7 +167,7 @@ public sealed partial class IntensityRegionLayer
     private EventForecast GetForecast(Earthquake earthquake)
     {
         var key = new EarthquakeEstimateKey(earthquake.Latitude, earthquake.Longitude,
-            earthquake.Magnitude, earthquake.DepthKm);
+            earthquake.Magnitude, earthquake.DepthKm, earthquake.IsVirtualReport);
         // Active events remain reusable even when more than eight epicenters are live.
         foreach (var entry in _activeForecasts)
             if (entry.Key == key)
@@ -285,8 +285,12 @@ public sealed partial class IntensityRegionLayer
         }
         if (observations is not null)
             ForecastSummary = observations.Count == 0 ? GetLoadedSummary() :
-                string.Format(_scale == IntensityRegionScale.ChinaMacroseismic ? Strings.ObservedChina : Strings.ObservedJapan,
-                    _mergedBands.Count(b => b > 0));
+                string.Format(_scale switch
+                {
+                    IntensityRegionScale.ChinaMacroseismic => Strings.ObservedChina,
+                    IntensityRegionScale.TaiwanCwa => Strings.ObservedTaiwan,
+                    _ => Strings.ObservedJapan
+                }, _mergedBands.Count(b => b > 0));
         else if (changed || hadEvents != (next.Length > 0) || _showingObservations)
             ForecastSummary = next.Length == 0 && bulletinEstimate is null ? GetLoadedSummary() : BuildSummary();
         _showingObservations = observations is not null;
@@ -461,7 +465,7 @@ public sealed partial class IntensityRegionLayer
         return right >= 0 && left <= bounds.Width && bottom >= 0 && top <= bounds.Height;
     }
 
-    private static Geometry CreateGeometry(IReadOnlyList<ProjectedPolygon> polygons, bool closed)
+    private static StreamGeometry CreateGeometry(IReadOnlyList<ProjectedPolygon> polygons, bool closed)
     {
         // One path per visible band keeps holes and shared boundaries under the same fill rule.
         var geometry = new StreamGeometry();
@@ -581,7 +585,9 @@ public sealed partial class IntensityRegionLayer
             return Math.Sqrt(horizontal * horizontal + DepthKm * DepthKm);
         }
 
-        internal double LogPgv(double epicentralKm) => LogPgvAtDistance(HypocentralKm(epicentralKm));
+        internal double LogPgv(double epicentralKm) => Taiwan != default
+            ? LogAmplitude - TaiwanIntensity.VelocityExponent * Math.Log10(Math.Max(5, HypocentralKm(epicentralKm)))
+            : LogPgvAtDistance(HypocentralKm(epicentralKm));
 
         internal double LogPgvAtDistance(double distance) =>
             LogAmplitude - Math.Log10(distance + SaturationKm) - 0.002 * distance;
@@ -590,14 +596,15 @@ public sealed partial class IntensityRegionLayer
     internal Attenuation PrepareAttenuation(Earthquake earthquake, bool virtualSource = false)
     {
         var depthKm = Math.Max(0, earthquake.DepthKm);
-        // The hidden F9 source drives the virtual instruments. Agency reports
-        // (including the location solver's estimates) keep their usual bounds.
-        var magnitude = virtualSource
+        // Virtual station signals and their inverse solution must use the same
+        // magnitude range. Keep the input guard for live and replay reports.
+        var magnitude = virtualSource || earthquake.IsVirtualReport
             ? earthquake.Magnitude
             : Math.Clamp(earthquake.Magnitude, 0, 10);
         if (_scale == IntensityRegionScale.TaiwanCwa)
         {
-            return new Attenuation(depthKm, 0, 0, 0, default, default, TaiwanIntensity.Prepare(magnitude));
+            return new Attenuation(depthKm, 0, 0, TaiwanIntensity.LogVelocity(magnitude), default, default,
+                TaiwanIntensity.Prepare(magnitude));
         }
 
         // Apply only the excess radius so crossing Mw 8.2 does not abruptly expand the map.
@@ -1062,15 +1069,16 @@ public sealed partial class IntensityRegionLayer
         double MinY,
         double MaxY)
     {
-        private Geometry? _geometry;
-        public Geometry Geometry => _geometry ??= CreateGeometry(Polygons, Key.Band != CityStroke);
+        private StreamGeometry? _geometry;
+        public StreamGeometry Geometry => _geometry ??= CreateGeometry(Polygons, Key.Band != CityStroke);
     }
     private readonly record struct EpicenterKey(double Latitude, double Longitude);
     private readonly record struct EarthquakeEstimateKey(
         double Latitude,
         double Longitude,
         double Magnitude,
-        double DepthKm);
+        double DepthKm,
+        bool IsVirtualReport);
     private readonly record struct ProjectedPoint(
         double X,
         double Y,

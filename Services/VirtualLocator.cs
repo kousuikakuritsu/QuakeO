@@ -31,8 +31,8 @@ internal static class VirtualLocator
         var previousOrigin = (previous?.OriginTimeUtc - first.P)?.TotalSeconds;
         Fit Evaluate(double lat, double lon, double depth)
         {
-            var pCurve = WaveTravel.For(lat, lon, depth, true);
-            var sCurve = WaveTravel.For(lat, lon, depth, false);
+            var pCurve = WaveTravel.For(lat, lon, depth, true, extrapolate: true);
+            var sCurve = WaveTravel.For(lat, lon, depth, false, extrapolate: true);
             double sum = 0, squares = 0;
             var count = 0;
             foreach (var m in measurements)
@@ -52,7 +52,7 @@ internal static class VirtualLocator
             // Eliminate origin time analytically. A weak shallow prior stabilizes
             // the first P-only solution until S-P times constrain depth.
             var origin = sum / count;
-            var penalty = hasS ? 0 : Math.Pow((depth - 15) / 650, 2);
+            var penalty = hasS ? 0 : Math.Min(1, Math.Pow((depth - 15) / 650, 2));
             // Nearly collinear coastal P picks can fit sources hundreds of km
             // apart. Prefer a consistent origin until an S observation breaks the tie.
             if (!hasS && previousOrigin is double prior)
@@ -64,9 +64,15 @@ internal static class VirtualLocator
             : Evaluate(previous.Latitude, previous.Longitude, previous.DepthKm);
         // Multi-start pattern search, in kilometres. Use the same interpolated
         // travel tables as the map, including the regional/global boundary.
-        ReadOnlySpan<double> seeds = [15, 5, 40, 120, 300, 550, 700];
+        // The shortest observed S-P interval gives a starting depth even
+        // beyond the reach of the fixed search steps. Never use the F9 source.
+        var shortestGap = measurements.Min(m => m.S - m.P);
+        var deepSeed = shortestGap is double gap ? WaveTravel.ExtrapolatedDepthSeed(gap) : 0;
+        ReadOnlySpan<double> seeds = [15, 5, 40, 120, 300, 550, 700, deepSeed];
         foreach (var seed in seeds)
         {
+            if (seed == 0)
+                continue;
             // A horizontal-only candidate avoids trading an offshore epicenter
             // against a very deep focus when the first stations lie on one coast.
             var zRange = seed == 15 ? 0 : 1;
@@ -87,7 +93,7 @@ internal static class VirtualLocator
                                 var lat = start.Lat + y * step / 111.2;
                                 var lon = start.Lon + x * dx;
                                 var depth = start.Depth + z * step;
-                                if (lat is < -85 or > 85 || lon is < -180 or > 180 || depth is < 0 or > 700)
+                                if (lat is < -85 or > 85 || lon is < -180 or > 180 || depth < 0)
                                     continue;
                                 var candidate = Evaluate(lat, lon, depth);
                                 if (candidate.Error < fit.Error)
@@ -103,7 +109,12 @@ internal static class VirtualLocator
 
         if (best.Error > 4 || !double.IsFinite(best.Error))
             return null;
-        var japan = layer.Scale == IntensityRegionScale.JapanShindo;
+        var agency = layer.Scale switch
+        {
+            IntensityRegionScale.JapanShindo => EarthquakeSource.Jma,
+            IntensityRegionScale.TaiwanCwa => EarthquakeSource.Cwa,
+            _ => EarthquakeSource.Cenc
+        };
         // Sparse phase coverage does not support kilometre-scale precision.
         // Use a coarse reporting grid until independent S-P constraints arrive.
         var sparse = sCount < 3;
@@ -112,30 +123,55 @@ internal static class VirtualLocator
         var depthStep = sparse ? 10 : sCount < 8 ? 5 : 1;
         var estimate = new Earthquake(layer.AreaAt(lat0, lon0) ?? FormattableString.Invariant($"{lat0:F2}°, {lon0:F2}°"),
             0, Math.Round(best.Depth / depthStep) * depthStep, lat0, lon0, first.P.AddSeconds(best.Origin), Strings.SimulationForecast,
-            IntensityScale: japan ? IntensityScale.Shindo : IntensityScale.Intensity, IsWarning: false,
-            Source: japan ? EarthquakeSource.Jma : EarthquakeSource.Cenc);
+            IntensityScale: agency == EarthquakeSource.Cenc ? IntensityScale.Intensity : IntensityScale.Shindo, IsWarning: false,
+            Source: agency)
+        {
+            IsVirtualReport = true
+        };
 
         // Invert the forward PGV relation by bisection against the median station
         // residual. It includes finite-source and site corrections from settings.
         var distances = picks.Select(p => MapCanvas.DistanceKm(lat0, lon0, p.Site.Latitude, p.Site.Longitude)).ToArray();
         var residuals = new double[picks.Length];
-        double low = 0, high = 10;
-        for (var i = 0; i < 12; i++)
+        double MedianResidual(double magnitude)
         {
-            var magnitude = (low + high) / 2;
             var model = layer.PrepareAttenuation(estimate with { Magnitude = magnitude });
             for (var j = 0; j < picks.Length; j++)
                 residuals[j] = model.LogPgv(distances[j]) - picks[j].LogPgv;
             Array.Sort(residuals);
-            if (residuals[picks.Length / 2] < 0)
+            return residuals[picks.Length / 2];
+        }
+
+        // Start with the ordinary reporting range. Expand it from the measured
+        // amplitudes alone, never from the hidden F9 magnitude.
+        double low = 0, high = 10;
+        while (MedianResidual(high) < 0)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!hasS && low == 0)
+            {
+                // A misplaced offshore P-only solution can exaggerate distance.
+                // Wait for S unless the amplitudes alone support extrapolation.
+                var nearby = layer.PrepareAttenuation(estimate with { Magnitude = high, DepthKm = 0 });
+                var threshold = nearby.LogPgv(0);
+                if (picks.Count(p => p.LogPgv > threshold) <= picks.Length / 2)
+                    return null;
+            }
+            low = high;
+            high = Math.Min(double.MaxValue, high * 2);
+            if (low == high)
+                break;
+        }
+        while (high - low > 0.0025)
+        {
+            var magnitude = low + (high - low) / 2;
+            if (magnitude == low || magnitude == high)
+                break;
+            if (MedianResidual(magnitude) < 0)
                 low = magnitude;
             else
                 high = magnitude;
         }
-        // An unconstrained offshore P-only fit can put the source so far
-        // away that the magnitude inversion saturates. Wait for more picks.
-        if (!hasS && high >= 10)
-            return null;
-        return estimate with { Magnitude = Math.Round((low + high) / 2, 1) };
+        return estimate with { Magnitude = Math.Round(low + (high - low) / 2, 1) };
     }
 }

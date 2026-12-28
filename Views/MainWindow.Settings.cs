@@ -120,6 +120,8 @@ public partial class MainWindow
             StartupError = null;
         _audio.Muted = settings.MutedSounds;
         _map.ApplySettings(settings, field);
+        if (old.SimulationShowMainlandStations != settings.SimulationShowMainlandStations)
+            _virtual?.SetMainlandStationsVisible(settings.SimulationShowMainlandStations);
         if (old.NhkTicker != settings.NhkTicker)
         {
             Ticker.ApplySettings(settings.NhkTicker);
@@ -182,7 +184,8 @@ public partial class MainWindow
             IntensityLegend.Children.Clear();
             PopulateIntensityLegend();
         }
-        if (field.IsPalette || old.ShowCencSource != settings.ShowCencSource || old.ShowJmaSource != settings.ShowJmaSource ||
+        if (field.IsPalette || old.ShowCwaSource != settings.ShowCwaSource ||
+            old.ShowCencSource != settings.ShowCencSource || old.ShowJmaSource != settings.ShowJmaSource ||
             field.Section == "intensity")
         {
             History.ApplySettings(settings);

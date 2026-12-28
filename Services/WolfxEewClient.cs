@@ -81,7 +81,7 @@ internal sealed class WolfxEewClient
         out Earthquake? earthquake,
         out string? cancelledEventId,
         out DateTimeOffset? announcedTime)
-        => CencEewMessageParser.TryParse(root, out earthquake, out cancelledEventId, out announcedTime);
+        => Utc8EewMessageParser.TryParse(root, out earthquake, out cancelledEventId, out announcedTime);
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -91,6 +91,8 @@ internal sealed class WolfxEewClient
             try
             {
                 using var socket = new ClientWebSocket();
+                if (_endpoint.Host == "ws-api.wolfx.jp")
+                    socket.Options.Proxy = HttpClient.DefaultProxy;
                 socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
                 await socket.ConnectAsync(_endpoint, cancellationToken);
                 _connected = true;
@@ -181,6 +183,7 @@ internal sealed class WolfxEewClient
             _cencInformationState.ReceivedOnConnection = false;
             queries.Enqueue(("query_jmaeqlist", spacingMs, _jmaInformationState));
             queries.Enqueue(("query_cenceqlist", spacingMs, _cencInformationState));
+            queries.Enqueue(("query_cwaeew", spacingMs, null));
             // Some relays drop the second large snapshot. Give each missing source one retry.
             if (_onHistory is not null)
             {
@@ -284,14 +287,15 @@ internal sealed class WolfxEewClient
             Earthquake? earthquake;
             string? cancelledEventId;
             DateTimeOffset? announcedTime;
-            var isCenc = CencEewMessageParser.IsMessage(root);
-            var parsed = isCenc
-                ? CencEewMessageParser.TryParse(
+            var isCenc = Utc8EewMessageParser.IsMessage(root);
+            var isCwa = messageType == "cwa_eew";
+            var parsed = isCenc || isCwa
+                ? Utc8EewMessageParser.TryParse(
                     root,
                     out earthquake,
                     out cancelledEventId,
                     out announcedTime,
-                    requireReportTime: options.ValidateAlertTime)
+                    requireReportTime: options.ValidateAlertTime, cwa: isCwa)
                 : JmaEewMessageParser.TryParse(
                     root,
                     out earthquake,
@@ -305,6 +309,10 @@ internal sealed class WolfxEewClient
 
             if (cancelledEventId is not null)
             {
+                // A cached cancellation must not play an alert on reconnect.
+                if (isCwa && options.ValidateAlertTime &&
+                    (announcedTime is null || DateTimeOffset.UtcNow - announcedTime.Value > options.MaximumAlertAge))
+                    return;
                 _clock.Accept(announcedTime);
                 _onCancellation(cancelledEventId);
             }
@@ -323,7 +331,7 @@ internal sealed class WolfxEewClient
                     var age = DateTimeOffset.UtcNow - announcedTime.Value;
                     if (age > options.MaximumAlertAge)
                     {
-                        _onStatus(string.Format(Strings.StaleAlert, (isCenc ? "CENC" : "JMA"), age.TotalSeconds));
+                        _onStatus(string.Format(Strings.StaleAlert, (isCwa ? "CWA" : isCenc ? "CENC" : "JMA"), age.TotalSeconds));
                         return;
                     }
                 }
@@ -449,7 +457,7 @@ internal sealed class WolfxEewClient
     private static EarthquakeInformation? TryParseCencInformation(JsonElement root)
     {
         var eventId = JmaEewMessageParser.GetString(root, "EventID");
-        var originTime = CencEewMessageParser.GetChinaTime(root, "time");
+        var originTime = Utc8EewMessageParser.GetChinaTime(root, "time");
         if (string.IsNullOrWhiteSpace(eventId) ||
             originTime is null ||
             !TryGetCoordinates(root, "latitude", "longitude", out var latitude, out var longitude))
@@ -457,7 +465,7 @@ internal sealed class WolfxEewClient
             return null;
         }
 
-        var reportTime = CencEewMessageParser.GetChinaTime(root, "ReportTime");
+        var reportTime = Utc8EewMessageParser.GetChinaTime(root, "ReportTime");
         var reportType = JmaEewMessageParser.GetString(root, "type") switch
         {
             "automatic" => Strings.CencAutomatic,
@@ -704,7 +712,7 @@ internal sealed class WolfxEewClient
         }
     }
 
-    private static class CencEewMessageParser
+    private static class Utc8EewMessageParser
     {
         private static readonly string[] DateFormats =
         [
@@ -733,7 +741,8 @@ internal sealed class WolfxEewClient
             out Earthquake? earthquake,
             out string? cancelledEventId,
             out DateTimeOffset? announcedTime,
-            bool requireReportTime = true)
+            bool requireReportTime = true,
+            bool cwa = false)
         {
             earthquake = null;
             cancelledEventId = null;
@@ -744,21 +753,24 @@ internal sealed class WolfxEewClient
             }
 
             var type = JmaEewMessageParser.GetString(root, "type");
-            if (!string.IsNullOrEmpty(type) &&
-                type is not "cenc_eew" and not "CENC" and not "cenc")
+            if (cwa ? type != "cwa_eew" : !IsMessage(root))
             {
                 return false;
             }
 
-            var eventId = JmaEewMessageParser.GetString(root, "EventID");
+            var id = JmaEewMessageParser.GetString(root, cwa ? "ID" : "EventID");
+            if (string.IsNullOrWhiteSpace(id))
+                return false;
+            var eventId = cwa ? $"CWA:{id}" : $"CENC:{id}";
             if (JmaEewMessageParser.GetBoolean(root, "isCancel"))
             {
-                cancelledEventId = eventId is null ? null : $"CENC:{eventId}";
+                cancelledEventId = eventId;
                 announcedTime = GetChinaTime(root, "ReportTime");
-                return cancelledEventId is not null;
+                return true;
             }
 
-            if (!JmaEewMessageParser.TryGetNumber(root, "Magnitude", out var magnitude) ||
+            if ((!JmaEewMessageParser.TryGetNumber(root, "Magnitude", out var magnitude) &&
+                 !(cwa && JmaEewMessageParser.TryGetNumber(root, "Magunitude", out magnitude))) ||
                 !JmaEewMessageParser.TryGetNumber(root, "Latitude", out var latitude) ||
                 !JmaEewMessageParser.TryGetNumber(root, "Longitude", out var longitude) ||
                 !double.IsFinite(magnitude) ||
@@ -780,7 +792,7 @@ internal sealed class WolfxEewClient
 
             announcedTime = GetChinaTime(root, "ReportTime");
             var originTime = GetChinaTime(root, "OriginTime");
-            if ((requireReportTime && announcedTime is null) || originTime is null || string.IsNullOrWhiteSpace(eventId))
+            if ((requireReportTime && announcedTime is null) || originTime is null)
             {
                 return false;
             }
@@ -794,23 +806,28 @@ internal sealed class WolfxEewClient
                 ? intensity
                 : (double?)null;
             var location = JmaEewMessageParser.GetString(root, "HypoCenter");
+            var title = cwa ? Strings.CwaAlertTitle : Strings.CencWarning;
+            if (cwa)
+            {
+                var label = JmaEewMessageParser.GetString(root, "MaxIntensity");
+                maximumIntensity = Shindo.Parse(label?.Replace('−', '-')) ??
+                                   (Shindo.GetBand(maximumIntensity) is null ? null : maximumIntensity);
+            }
             earthquake = new Earthquake(
-                string.IsNullOrWhiteSpace(location)
-                    ? Strings.CencWarning
-                    : location,
+                string.IsNullOrWhiteSpace(location) ? title : location,
                 magnitude,
                 depthKm,
                 latitude,
                 longitude,
                 originTime.Value,
-                Strings.CencWarning,
+                title,
                 maximumIntensity,
-                IntensityScale.Intensity,
-                $"CENC:{eventId}",
+                cwa ? IntensityScale.Shindo : IntensityScale.Intensity,
+                eventId,
                 serial,
-                true,
+                !cwa || CwaAlert.IsWarning(magnitude, Shindo.GetBand(maximumIntensity)),
                 DepthKnown: depthKnown,
-                Source: EarthquakeSource.Cenc,
+                Source: cwa ? EarthquakeSource.Cwa : EarthquakeSource.Cenc,
                 PublishedAtUtc: announcedTime);
             return true;
         }

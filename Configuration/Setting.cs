@@ -114,6 +114,7 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("display.history_latest_scale", Strings.Setting_display_history_latest_scale, Strings.Setting_display_history_latest_scaleHint, 0.5, 3),
             new("display.show_jma_source", Strings.Setting_display_show_jma_source),
             new("display.show_cenc_source", Strings.Setting_display_show_cenc_source),
+            new("display.show_cwa_source", Strings.Setting_display_show_cwa_source),
             new("display.history_slide_in_ms", Strings.Setting_display_history_slide_in_ms, Strings.Setting_display_history_slide_in_msHint),
             new("display.history_slide_out_ms", Strings.Setting_display_history_slide_out_ms, Strings.Setting_display_history_slide_out_msHint)
         ]),
@@ -179,12 +180,15 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("wolfx.enabled", Strings.Setting_wolfx_enabled, Strings.Setting_wolfx_enabledHint, Restart: true),
             new("jma_flash.enabled", Strings.Setting_jma_flash_enabled, Restart: true),
             new("kyoshin_monitor.enabled", Strings.Setting_kyoshin_monitor_enabled, Restart: true),
-            new("kyoshin_monitor.style", Strings.Setting_kyoshin_monitor_style),
+            new("kyoshin_monitor.style", Strings.Setting_kyoshin_monitor_style,
+                Strings.Setting_kyoshin_monitor_styleHint),
             new("kyoshin_monitor.show_shindo", Strings.Setting_kyoshin_monitor_show_shindo,
                 Strings.Setting_kyoshin_monitor_show_shindoHint)
         ]),
         (Strings.Group_Simulation, [
             new("simulation.enabled", Strings.Setting_simulation_enabled, Strings.Setting_simulation_enabledHint),
+            new("simulation.show_mainland_stations", Strings.Setting_simulation_show_mainland_stations,
+                Strings.Setting_simulation_show_mainland_stationsHint),
             new("simulation.title", Strings.Setting_simulation_title),
             new("simulation.is_warning", Strings.Setting_simulation_is_warning),
             new("simulation.is_final", Strings.Setting_simulation_is_final),

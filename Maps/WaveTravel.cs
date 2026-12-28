@@ -55,13 +55,36 @@ internal static class WaveTravel
         (lat is >= 24 and < 31 && lon is >= 138 and <= 144);
 
     internal static Curve For(Earthquake quake, bool p) =>
-        For(quake.Latitude, quake.Longitude, quake.DepthKm, p);
+        For(quake.Latitude, quake.Longitude, quake.DepthKm, p, quake.IsSimulation);
 
-    internal static Curve For(double latitude, double longitude, double depthKm, bool p)
+    // Only the fictional network extrapolates beyond the global table. Continue
+    // each phase's vertical travel time at the slope of the last two depths.
+    private static double VerticalSlope(int phase)
+        => (Times[Times.Length - 4 + phase][0] - Times[Times.Length - 8 + phase][0]) /
+           (double)(Depths[^1] - Depths[^2]);
+
+    internal static double ExtrapolatedDepthSeed(double spSeconds)
     {
+        var lastGap = Times[^3][0] - Times[^4][0];
+        return spSeconds > lastGap
+            ? Depths[^1] + (spSeconds - lastGap) / (VerticalSlope(1) - VerticalSlope(0))
+            : 0;
+    }
+
+    internal static Curve For(double latitude, double longitude, double depthKm, bool p, bool extrapolate = false)
+    {
+        var phase = p ? 0 : 1;
+        if (extrapolate && depthKm > Depths[^1])
+        {
+            var last = Times[Times.Length - 4 + phase];
+            var delay = (depthKm - Depths[^1]) * VerticalSlope(phase);
+            // Preserve the horizontal contribution to squared time at the
+            // join. The curve stays increasing with distance and invertible.
+            var extra = Math.Sqrt(delay) * Math.Sqrt(delay + 2 * last[0]);
+            return new Curve(last, last, 0, extra);
+        }
         var depth = Math.Clamp(depthKm, 0, Depths[^1]);
         var i = Lower(Depths, depth);
-        var phase = p ? 0 : 1;
         if (depth <= 700 && IsJapan(latitude, longitude))
         {
             phase += 2;
@@ -84,9 +107,11 @@ internal static class WaveTravel
         return lo;
     }
 
-    internal readonly struct Curve(float[] shallow, float[] deep, double fraction)
+    internal readonly struct Curve(float[] shallow, float[] deep, double fraction, double extra = 0)
     {
-        private double Time(int i) => shallow[i] + fraction * ((double)deep[i] - shallow[i]);
+        private double Time(int i) => extra > 0
+            ? double.Hypot(shallow[i], extra)
+            : shallow[i] + fraction * ((double)deep[i] - shallow[i]);
 
         public double Arrival(double km)
         {

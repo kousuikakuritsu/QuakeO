@@ -64,7 +64,8 @@ public partial class EarthquakeCard : UserControl
     internal void ShowAlert(AppSettings settings, Earthquake quake, (IntensityRegionScale Scale, int Band)? simulation)
     {
         var jp = quake.Source == EarthquakeSource.Jma;
-        var headline = quake.Source == EarthquakeSource.Cenc ? Strings.CencAlertTitle : jp
+        var headline = quake.Source == EarthquakeSource.Cwa ? Strings.CwaAlertTitle
+            : quake.Source == EarthquakeSource.Cenc ? Strings.CencAlertTitle : jp
             ? quake.IsWarning ? Strings.JapanWarning : Strings.JapanAdvisory
             : quake.IsWarning ? Strings.Warning : Strings.Advisory;
         var report = quake.IsFinal
@@ -100,10 +101,11 @@ public partial class EarthquakeCard : UserControl
         string? flashAreas = null, int? flashPeak = null)
     {
         var jp = info.Source == EarthquakeSource.Jma;
-        SetHeader(settings, info.Source, jp ? info.Title : Strings.EventInfo,
+        SetHeader(settings, info.Source, info.UsesShindo ? info.Title : Strings.EventInfo,
             jp ? "" : info.AdditionalInformation ?? "", InformationBlue, Brushes.White);
-        if (jp)
-            SetPeak(settings, true, flashPeak ?? Shindo.GetBand(Shindo.Parse(info.MaximumIntensity)), null, Strings.JapanPeakShindo);
+        if (info.UsesShindo)
+            SetPeak(settings, true, flashPeak ?? Shindo.GetBand(Shindo.Parse(info.MaximumIntensity)), null,
+                jp ? Strings.JapanPeakShindo : Strings.MaxShindo);
         else
             SetChinaPeak(settings, info.MaximumIntensity, Strings.MaxIntensity);
 
@@ -137,8 +139,10 @@ public partial class EarthquakeCard : UserControl
         {
             EarthquakeSource.Jma when settings.Fictional => Strings.FictionalJma,
             EarthquakeSource.Cenc when settings.Fictional => Strings.FictionalCenc,
+            EarthquakeSource.Cwa when settings.Fictional => Strings.FictionalCwa,
             EarthquakeSource.Jma => settings.ShowJmaSource ? Strings.JmaSource : "",
             EarthquakeSource.Cenc => settings.ShowCencSource ? Strings.CencSource : "",
+            EarthquakeSource.Cwa => settings.ShowCwaSource ? Strings.CwaSource : "",
             EarthquakeSource.Simulation => Strings.SimulationBadge,
             _ => Strings.UnknownSource
         };

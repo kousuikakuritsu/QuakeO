@@ -36,13 +36,14 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
     }
 
     private readonly bool _japan = layer.Scale == IntensityRegionScale.JapanShindo;
+    private readonly bool _taiwan = layer.Scale == IntensityRegionScale.TaiwanCwa;
     private const double DistantSeaKm = 200;
     private const int MainlandThreshold = 5;
     private const int JapanOffshoreThreshold = 4;
     private bool _distantSea;
     private static readonly int[] CencUpdates = [0, 4, 10, 20, 30];
-    private static readonly int[] JmaUpdates = [0, 4, 10, 20, 30, 60, 90];
-    private const int JmaFinalDelaySeconds = 120;
+    private static readonly int[] JmaUpdates = [0, 4, 10, 20, 30, 60, 90, 135];
+    private const int JmaFinalDelaySeconds = 180;
     internal Signal[] Signals { get; private set; } = [];
     internal DateTimeOffset End { get; private set; }
     private int _next;
@@ -56,15 +57,24 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
     private VirtualBulletins? _bulletins;
 
     // Forward model. The input source is discarded before the first inverse solution.
-    internal void Observe(Earthquake source, KyoshinStation[] japanSites, CancellationToken token,
+    internal void Observe(Earthquake source, KyoshinStation[] sites, CancellationToken token,
         Func<double, double, bool>? isLand = null)
     {
         End = source.OriginTimeUtc.AddSeconds(180);
+        var s = WaveTravel.For(source, false);
+        var surface = s.Arrival(0);
+        // F9 accepts any finite depth. Don't schedule signals outside the
+        // simulation clock's date range, including their reporting window.
+        var lastArrival = (DateTimeOffset.MaxValue - source.OriginTimeUtc).TotalSeconds - 300;
+        if (surface >= lastArrival)
+            return;
+        // A deep source may still be underground after the quiet-network timeout.
+        if (surface > 120)
+            End = source.OriginTimeUtc.AddSeconds(surface + 60);
         if (source.Magnitude <= 0)
             return;
         var attenuation = layer.PrepareAttenuation(source, virtualSource: true);
         var p = WaveTravel.For(source, true);
-        var s = WaveTravel.For(source, false);
         var duration = new ShakingDuration(source);
         var signals = new List<Signal>();
         // Deterministic for each exercise. Nearby paths share part of their
@@ -82,11 +92,11 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
         void Add(KyoshinStation site, int index, string? code)
         {
             var km = MapCanvas.DistanceKm(source.Latitude, source.Longitude, site.Latitude, site.Longitude);
-            var region = _japan ? layer.StationRegion(site, out code) : -1;
+            var region = _japan || _taiwan ? layer.StationRegion(site, out code) : -1;
             // County eligibility uses the nearest part of the county. The actual
             // instrument samples its own location, which can be much farther away.
             var band = layer.EstimateIntensityBand(attenuation, km, region, atPoint: true);
-            if (_japan && band == 0)
+            if ((_japan || _taiwan) && band == 0)
                 return;
             // Local response, path delay and phase picking are imperfect.
             // Only delay triggers, never observe a phase before it arrives.
@@ -100,19 +110,21 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
             var delay = 1.15 + 0.85 * direction + 0.30 * path;
             var pTime = p.Arrival(km) + delay + 0.45 * (1 + Scatter());
             var sTime = s.Arrival(km) + 1.65 * delay + 0.40 + phaseBias + 0.60 * (1 + Scatter());
+            if (sTime >= lastArrival)
+                return;
             var logPgv = attenuation.LogPgv(km) + sourceBias + 0.14 * path + 0.25 * Scatter();
             DateTimeOffset Sample(double t) => source.OriginTimeUtc.AddSeconds(Math.Ceiling(t * 5) / 5);
             signals.Add(new Signal(site, index, band, Sample(pTime), Sample(Math.Max(pTime, sTime)),
                 duration.SecondsAt(km), logPgv, code));
         }
-        if (_japan)
+        if (_japan || _taiwan)
         {
-            for (var i = 0; i < japanSites.Length; i++)
+            for (var i = 0; i < sites.Length; i++)
             {
                 token.ThrowIfCancellationRequested();
-                Add(japanSites[i], i, null);
+                Add(sites[i], i, null);
             }
-            _distantSea = signals.Count >= 3 && isLand?.Invoke(source.Latitude, source.Longitude) != true &&
+            _distantSea = _japan && signals.Count >= 3 && isLand?.Invoke(source.Latitude, source.Longitude) != true &&
                            layer.IsDistantFromRegions(source, DistantSeaKm, token);
         }
         else
@@ -155,6 +167,13 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
     internal bool AwaitingFinal => _japan && _last is { IsFinal: false } && (!_complete || _solution is not null);
     internal bool AwaitingReport => AwaitingFinal || _bulletins?.AwaitingReport == true;
 
+    internal void EndMainlandAlert()
+    {
+        // The bulletin owns the observations it still needs for the automatic report.
+        _complete = true;
+        Signals = [];
+    }
+
     internal Earthquake? Advance(DateTimeOffset now, CancellationToken token)
     {
         if (_solution is { IsCompleted: true } done)
@@ -162,7 +181,8 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
             _solution = null;
             var located = done.GetAwaiter().GetResult();
             located ??= _japan && _complete ? _last : null;
-            if (located is null)
+            // A solution already running at expiry must not recreate the alert.
+            if (located is null || Signals.Length == 0)
                 return null;
             var peak = layer.SimulatedPeak(located);
             // Only the current inferred maximum qualifies a distant JMA EEW.
@@ -179,16 +199,18 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
                 if (peak < MainlandThreshold)
                     return null;
             }
-            // CENC has numbered warnings only. Completion is internal.
-            _warning |= !_japan || peak >= 5;
+            // Exercise threshold applies only to first issuance. Keep revisions
+            // even when the estimated magnitude or intensity subsequently drops.
+            if (_taiwan && _last is null && (located.Magnitude < 4.5 || peak < 3))
+                return null;
+            _warning |= _taiwan ? CwaAlert.IsWarning(located.Magnitude, peak) : !_japan || peak >= 5;
             var final = _japan && _complete;
             _last = located with
             {
                 EventId = eventId,
-                IsVirtualReport = true,
                 Serial = ++_serial,
                 PublishedAtUtc = now,
-                EstimatedMaximumIntensity = _japan ? Shindo.Parse(Shindo.Labels[peak]) : peak,
+                EstimatedMaximumIntensity = _japan || _taiwan ? Shindo.Parse(Shindo.Labels[peak]) : peak,
                 IsWarning = _warning,
                 IsFinal = final,
                 Status = final ? Strings.SimulationFinal : _warning ? Strings.SimulationAlert : Strings.SimulationForecast
@@ -197,11 +219,13 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
         }
         if (_solution is not null || Signals.Length < 3 || _complete)
             return null;
+        // All networks already waited for enough picks. Use the same processing
+        // delay from that point, independent of travel time to the stations.
         var elapsed = (now - _ready).TotalSeconds - 0.5;
         var updates = _japan ? JmaUpdates : CencUpdates;
-        var canFinish = _japan
-            ? elapsed >= JmaFinalDelaySeconds && (now >= _thirdS || elapsed >= JmaFinalDelaySeconds + 30)
-            : now >= _thirdS || (!_distantSea && elapsed >= 90);
+        // All simulated triggers have an S arrival. At great depths it can
+        // follow P by several minutes, so don't close the inversion on P alone.
+        var canFinish = now >= _thirdS && (!_japan || elapsed >= JmaFinalDelaySeconds);
         if (_next < updates.Length ? elapsed < updates[_next] : !canFinish)
             return null;
         // When starting part way through a simulation, don't play a backlog of old reports.

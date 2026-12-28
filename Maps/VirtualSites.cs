@@ -7,7 +7,7 @@ public sealed partial class IntensityRegionLayer
 {
     internal int SimulatedPeak(Earthquake estimate)
     {
-        if (_scale == IntensityRegionScale.JapanShindo)
+        if (_scale != IntensityRegionScale.ChinaMacroseismic)
             return GetForecast(estimate).Peak.Band;
         var source = PrepareAttenuation(estimate);
         var distances = GetEpicenterDistances(estimate);
@@ -18,9 +18,30 @@ public sealed partial class IntensityRegionLayer
                 continue;
             var km = distances[i];
             var intensity = IntensityCalibration.China(source.LogPgv(km), _settings.ChinaIntensityBias, source.China, km, false);
+            if (intensity >= 11.5)
+                return 12;
             peak = Math.Max(peak, (int)(intensity + 0.5));
         }
-        return Math.Min(12, peak);
+        return peak;
+    }
+
+    // Synthetic land grid (~11 km). Include a site on smaller inhabited islands
+    // and in compact districts that may fall between grid points.
+    internal IEnumerable<KyoshinStation> TaiwanSites()
+    {
+        if (_scale != IntensityRegionScale.TaiwanCwa)
+            yield break;
+        foreach (var region in _regions)
+        {
+            var largest = region.Polygons.MaxBy(p => p.Area);
+            foreach (var polygon in region.Polygons)
+                if (polygon == largest || polygon.Area >= 5_000_000)
+                    yield return InteriorSite(polygon);
+        }
+        for (var lat = 218; lat <= 256; lat++)
+            for (var lon = 1190; lon <= 1222; lon++)
+                if (FindContainingRegion(lat / 10d, lon / 10d) >= 0)
+                    yield return new KyoshinStation(lat / 10d, lon / 10d);
     }
 
     private static bool Mainland(ProjectedRegion region) =>

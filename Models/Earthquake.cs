@@ -33,5 +33,6 @@ public enum EarthquakeSource
     Jma,
     Cenc,
     Simulation,
-    Unknown
+    Unknown,
+    Cwa
 }

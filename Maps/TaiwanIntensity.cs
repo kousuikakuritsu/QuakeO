@@ -7,9 +7,19 @@ internal static class TaiwanIntensity
 
     // Hsiao (2007) relations in CWA report MOTC-CWA-113-E-01, p.26, equations 1 & 2.
     // Use the reported magnitude as an ML proxy and neutral site factors (Si = 1).
+    // Saturate overflowing fictional amplitudes so they aren't classified as missing.
+    internal const double VelocityExponent = 1.425;
+    private const double VelocityFactor = 0.003;
+    private const double MagnitudeFactor = 1.970;
+
+    // Stay in the log domain for the virtual network and its inverse solver.
+    internal static double LogVelocity(double magnitude) =>
+        Math.Log10(VelocityFactor) + (MagnitudeFactor / Math.Log(10)) * magnitude;
+
     internal static Source Prepare(double magnitude)
         => magnitude > 0 && double.IsFinite(magnitude)
-            ? new Source(12.44 * Math.Exp(1.31 * magnitude), 0.003 * Math.Exp(1.970 * magnitude))
+            ? new Source(Math.Min(double.MaxValue, 12.44 * Math.Exp(1.31 * magnitude)),
+                Math.Min(double.MaxValue, VelocityFactor * Math.Exp(MagnitudeFactor * magnitude)))
             : default;
 
     internal static int Estimate(in Source source, double hypocentralKm)
@@ -18,7 +28,7 @@ internal static class TaiwanIntensity
         // near-source extrapolation to 5 km, including reports with unknown depth.
         var distance = Math.Max(5, hypocentralKm);
         var pga = source.Acceleration * Math.Pow(distance, -1.837);
-        var pgv = pga >= 80 ? source.Velocity * Math.Pow(distance, -1.425) : 0;
+        var pgv = pga >= 80 ? source.Velocity * Math.Pow(distance, -VelocityExponent) : 0;
         return Classify(pga, pgv);
     }
 

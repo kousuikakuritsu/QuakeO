@@ -36,6 +36,7 @@ history_slide_in_ms = 200
 history_slide_out_ms = 200
 show_jma_source = true
 show_cenc_source = true
+show_cwa_source = true
 
 [nhk_ticker]
 enabled = true
@@ -125,9 +126,9 @@ off_ms = 400
 [kyoshin_monitor]
 # Yahoo! JAPAN / NIED live station dots. Uses the system proxy. Always off during Wolfx replay.
 enabled = true
-# Station style: mix, nied, srev
+# Live and fictional station dot styles: mix, nied, srev
 style = "mix"
-# Show numbered station markers for shindo 1 and above at map zoom level 4 or higher.
+# Show station numbers (shindo or mainland intensity) from level 1 at map zoom 4 and above.
 show_shindo = true
 
 [jma_flash]
@@ -149,6 +150,8 @@ max_alert_age_seconds = 300.0
 
 [simulation]
 enabled = false
+# Show mainland stations only during their own fictional CENC warning.
+show_mainland_stations = false
 title = "F9 模拟地震预警"
 is_warning = true
 is_final = false

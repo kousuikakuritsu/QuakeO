@@ -23,7 +23,8 @@ internal sealed class SWaveFade(int segments)
         _inner[index] = new SKPoint((float)inner.X, (float)inner.Y);
     }
 
-    public ICustomDrawOperation CreateDrawOperation(Rect bounds, Color color, double centerOpacity)
+    public ICustomDrawOperation CreateDrawOperation(Rect bounds, Color color, double centerOpacity,
+        double pixelsPerMeter, GradientCache cache)
     {
         // Keep the intensity layer legible beneath the solid leading stroke.
         var front = new SKColor(color.R, color.G, color.B, (byte)Math.Round(color.A * 0.48));
@@ -34,11 +35,16 @@ internal sealed class SWaveFade(int segments)
         if (start >= 0 && width > 0 && outer.X == inner.X &&
             Fits(_outer, outer, radius, width * 0.01f) && Fits(_inner, inner, start, width * 0.01f))
         {
-            using var builder = new SKPathBuilder { FillType = SKPathFillType.EvenOdd };
+            using var builder = new SKPathBuilder();
+            builder.FillType = SKPathFillType.EvenOdd;
             builder.AddPoly(_outer, true);
             if (start > 0)
                 builder.AddPoly(_inner, true);
-            var shader = SKShader.CreateTwoPointConicalGradient(inner, start, outer, radius,
+            // Keep narrow bands and small on-screen footprints on the analytic path.
+            var shader = width >= radius * 0.2f && radius * pixelsPerMeter >= 128
+                ? cache.Get(inner, start, outer, radius, width, back, front)
+                : null;
+            shader ??= SKShader.CreateTwoPointConicalGradient(inner, start, outer, radius,
                 [back, front], SKShaderTileMode.Clamp);
             if (shader is not null)
                 return new GradientDraw(bounds, builder.Detach(), shader);
@@ -81,6 +87,65 @@ internal sealed class SWaveFade(int segments)
         return true;
     }
 
+    // UI-thread cache of normalized color ramps only. Geometry and camera
+    // transforms always come from the current frame. Each submitted shader
+    // holds its own native image reference until the compositor releases it.
+    internal sealed class GradientCache : IDisposable
+    {
+        private const int Size = 192;
+        private const float Half = Size / 2f;
+        private readonly Entry[] _entries = new Entry[12];
+        private int _next;
+        private readonly record struct Entry(float Start, float Offset, SKColor Back, SKColor Front, SKImage? Image);
+
+        internal SKShader? Get(SKPoint inner, float start, SKPoint outer, float radius, float width,
+            SKColor back, SKColor front)
+        {
+            // The centers share their X coordinate. Bound reuse error to
+            // 1/256 of the thinnest part of the band (under one alpha step).
+            var ratio = start / radius;
+            var offset = (inner.Y - outer.Y) / radius;
+            var tolerance = width / radius / 256;
+            var step = radius / Half;
+            var transform = SKMatrix.CreateScaleTranslation(step, step, outer.X - radius, outer.Y - radius);
+            foreach (ref readonly var entry in _entries.AsSpan())
+            {
+                if (entry.Image != null && entry.Front == front && entry.Back == back &&
+                    Math.Abs(entry.Start - ratio) + Math.Abs(entry.Offset - offset) <= tolerance)
+                    return Sample(entry.Image, transform);
+            }
+
+            using var ramp = SKShader.CreateTwoPointConicalGradient(
+                new SKPoint(Half, Half + Half * offset), Half * ratio, new SKPoint(Half, Half), Half,
+                [back, front], SKShaderTileMode.Clamp);
+            if (ramp is null)
+                return null;
+            using var surface = SKSurface.Create(new SKImageInfo(Size, Size, SKColorType.Bgra8888, SKAlphaType.Premul));
+            if (surface is null)
+                return null;
+            using var paint = new SKPaint();
+            paint.Shader = ramp;
+            paint.BlendMode = SKBlendMode.Src;
+            surface.Canvas.DrawPaint(paint);
+            var image = surface.Snapshot();
+            _entries[_next].Image?.Dispose();
+            _entries[_next] = new Entry(ratio, offset, back, front, image);
+            _next = (_next + 1) % _entries.Length;
+            return Sample(image, transform);
+        }
+
+        private static SKShader Sample(SKImage image, SKMatrix transform) =>
+            image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp,
+                new SKSamplingOptions(SKFilterMode.Linear), transform);
+
+        public void Dispose()
+        {
+            foreach (var entry in _entries)
+                entry.Image?.Dispose();
+            Array.Clear(_entries);
+        }
+    }
+
     private sealed class GradientDraw(Rect bounds, SKPath path, SKShader shader) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
@@ -99,7 +164,8 @@ internal sealed class SWaveFade(int segments)
             using var lease = skia.Lease();
             // The inner edge is transparent and the antialiased front stroke
             // covers the outer edge. No extra coverage pass is needed here.
-            using var paint = new SKPaint { Shader = shader };
+            using var paint = new SKPaint();
+            paint.Shader = shader;
             lease.SkCanvas.DrawPath(path, paint);
         }
     }
@@ -116,7 +182,8 @@ internal sealed class SWaveFade(int segments)
             if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } skia)
                 return;
             using var lease = skia.Lease();
-            using var paint = new SKPaint { Color = SKColors.White };
+            using var paint = new SKPaint();
+            paint.Color = SKColors.White;
             lease.SkCanvas.DrawVertices(vertices, SKBlendMode.Modulate, paint);
         }
     }

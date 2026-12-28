@@ -139,7 +139,7 @@ public partial class MainWindow : Window
         FictionalBadge.IsVisible = settings.Fictional;
         if (settings.Fictional)
         {
-            _virtual = new VirtualEarthquakes(_map, QueueEarthquake);
+            _virtual = new VirtualEarthquakes(_map, QueueEarthquake, settings.SimulationShowMainlandStations);
             _virtual.Information += ReceiveVirtualInformation;
             _virtual.Tsunamis.Updated += report =>
             {
@@ -639,6 +639,7 @@ public partial class MainWindow : Window
 
     private bool RemoveEarthquakeEntry(int index)
     {
+        _virtual?.EndAlert(_earthquakes[index]);
         _earthquakes.RemoveAt(index);
         if (_earthquakes.Count == 0)
         {
@@ -1300,7 +1301,7 @@ public partial class MainWindow : Window
         EarthquakePanel.IsVisible = true;
         if (information.IsVirtual)
         {
-            ObservationStatus.Text = information.Source == EarthquakeSource.Jma ? Strings.VirtualShindo : Strings.VirtualIntensity;
+            ObservationStatus.Text = information.UsesShindo ? Strings.VirtualShindo : Strings.VirtualIntensity;
             ObservationStatus.IsVisible = true;
         }
         else if (information.IsJmaIntensityReport)

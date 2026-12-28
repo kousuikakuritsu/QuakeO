@@ -44,6 +44,9 @@
   <data name="CencMissingTime" xml:space="preserve"><value>忽略缺少有效发报时间的 CENC 预警报文</value></data>
   <data name="CencReviewed" xml:space="preserve"><value>正式报告</value></data>
   <data name="CencSource" xml:space="preserve"><value>CENC</value></data>
+  <data name="CwaReport" xml:space="preserve"><value>地震報告</value></data>
+  <data name="MaxShindo" xml:space="preserve"><value>最大震度</value></data>
+  <data name="CwaSource" xml:space="preserve"><value>CWA</value></data>
   <data name="CencWarning" xml:space="preserve"><value>中国地震台网地震预警</value></data>
   <data name="CencAlertTitle" xml:space="preserve"><value>地震预警</value></data>
   <data name="Centimeters" xml:space="preserve"><value>cm</value></data>
@@ -229,6 +232,7 @@
   <data name="Number" xml:space="preserve"><value>数值</value></data>
   <data name="NumberRange" xml:space="preserve"><value>{0} 至 {1}</value></data>
   <data name="ObservedJapan" xml:space="preserve"><value>日本实测震度：{0} 区</value></data>
+  <data name="ObservedTaiwan" xml:space="preserve"><value>台湾虚拟实测震度：{0} 个县市</value></data>
   <data name="ObservedChina" xml:space="preserve"><value>大陆虚拟实测烈度：{0} 县</value></data>
   <data name="VirtualShindo" xml:space="preserve"><value>虚拟实测震度</value></data>
   <data name="VirtualIntensity" xml:space="preserve"><value>虚拟实测烈度</value></data>
@@ -334,6 +338,7 @@
   <data name="Setting_display_history_slide_out_ms" xml:space="preserve"><value>信息栏滑出时长</value></data>
   <data name="Setting_display_history_slide_out_msHint" xml:space="preserve"><value>毫秒，0 表示立即隐藏</value></data>
   <data name="Setting_display_show_cenc_source" xml:space="preserve"><value>显示 CENC 来源标签</value></data>
+  <data name="Setting_display_show_cwa_source" xml:space="preserve"><value>显示 CWA 来源标签</value></data>
   <data name="Setting_display_show_fps" xml:space="preserve"><value>显示帧率</value></data>
   <data name="Setting_display_show_fpsHint" xml:space="preserve"><value>在右上角显示 FPS</value></data>
   <data name="Setting_nhk_ticker_enabled" xml:space="preserve"><value>显示 NHK 震度跑马灯</value></data>
@@ -359,8 +364,9 @@
   <data name="Setting_jma_flash_enabled" xml:space="preserve"><value>直连 JMA 震度速報</value></data>
   <data name="Setting_kyoshin_monitor_enabled" xml:space="preserve"><value>显示日本强震测站</value></data>
   <data name="Setting_kyoshin_monitor_style" xml:space="preserve"><value>测站显示风格</value></data>
-  <data name="Setting_kyoshin_monitor_show_shindo" xml:space="preserve"><value>显示日本测站震度</value></data>
-  <data name="Setting_kyoshin_monitor_show_shindoHint" xml:space="preserve"><value>震度 1 及以上显示数字，地图缩小时显示圆点。</value></data>
+  <data name="Setting_kyoshin_monitor_styleHint" xml:space="preserve"><value>实况和架空模式共用。三种风格主要区别在于静止和轻微晃动时圆点的颜色与透明度。</value></data>
+  <data name="Setting_kyoshin_monitor_show_shindo" xml:space="preserve"><value>显示测站震度或烈度数字</value></data>
+  <data name="Setting_kyoshin_monitor_show_shindoHint" xml:space="preserve"><value>从 1 级起显示数字。日本和台湾显示震度，大陆显示烈度。地图缩小时显示圆点。</value></data>
   <data name="Setting_location_enabled" xml:space="preserve"><value>启用所在地</value></data>
   <data name="Setting_location_enabledHint" xml:space="preserve"><value>需要完整坐标。关闭后保留坐标，停止标记和本地提醒。</value></data>
   <data name="Setting_location_felt_intensity" xml:space="preserve"><value>有感烈度</value></data>
@@ -407,6 +413,8 @@
   <data name="Setting_simulation_magnitudeHint" xml:space="preserve"><value>M 0 – 10，架空模式不限范围</value></data>
   <data name="Setting_simulation_serial" xml:space="preserve"><value>预警报数</value></data>
   <data name="Setting_simulation_serialHint" xml:space="preserve"><value>从 1 开始</value></data>
+  <data name="Setting_simulation_show_mainland_stations" xml:space="preserve"><value>显示中国大陆模拟测站</value></data>
+  <data name="Setting_simulation_show_mainland_stationsHint" xml:space="preserve"><value>仅在架空模式下对应的 CENC 预警活跃时显示。隐藏测站不影响预警和地震信息。</value></data>
   <data name="Setting_simulation_title" xml:space="preserve"><value>默认震源地名称</value></data>
   <data name="Setting_sounds_arrived" xml:space="preserve"><value>横波抵达</value></data>
   <data name="Setting_sounds_arrived_strong" xml:space="preserve"><value>强有感横波抵达</value></data>
@@ -455,6 +463,7 @@
   <data name="FictionalFailure" xml:space="preserve"><value>虚拟测站计算失败</value></data>
   <data name="FictionalJma" xml:space="preserve"><value>模拟 JMA</value></data>
   <data name="FictionalCenc" xml:space="preserve"><value>模拟 CENC</value></data>
+  <data name="FictionalCwa" xml:space="preserve"><value>模拟 CWA</value></data>
   <data name="Setting_wolfx_reply_to_heartbeat" xml:space="preserve"><value>回复心跳包</value></data>
   <data name="Setting_wolfx_reply_to_heartbeatHint" xml:space="preserve"><value>根据服务器要求设置</value></data>
   <data name="Setting_wolfx_show_tsunami_forecast" xml:space="preserve"><value>显示海啸预报</value></data>
@@ -542,4 +551,5 @@
   <data name="UpdateAvailable" xml:space="preserve"><value>发现新版本 v{0}</value></data>
   <data name="NoUpdates" xml:space="preserve"><value>未发现更新的正式版</value></data>
   <data name="OpenRelease" xml:space="preserve"><value>查看更新并下载</value></data>
+  <data name="CwaAlertTitle" xml:space="preserve"><value>強震即時警報</value></data>
 </root>

@@ -37,6 +37,7 @@ public sealed class AppSettings
     public double EarthquakeZoom { get; private init; } = 30;
     public bool PreferAffectedLand { get; private init; } = true;
     public bool SimulationEnabled { get; private init; } = true;
+    public bool SimulationShowMainlandStations { get; private init; }
     public string SimulationTitle { get; private init; } = Strings.SimulationDefaultTitle;
     public bool SimulationIsWarning { get; private init; } = true;
     public bool SimulationIsFinal { get; private init; }
@@ -57,6 +58,7 @@ public sealed class AppSettings
     public int HistorySlideOutMs { get; private init; } = 200;
     public bool ShowJmaSource { get; private init; } = true;
     public bool ShowCencSource { get; private init; } = true;
+    public bool ShowCwaSource { get; private init; } = true;
     public bool PopupOnEarthquakeWarning { get; private init; } = true;
     public bool PopupOnLocalFelt { get; private init; }
     public bool PopupOnLocalStrong { get; private init; }
@@ -260,6 +262,7 @@ public sealed class AppSettings
             EarthquakeZoom = Math.Clamp(GetDouble(map, "earthquake_zoom", 30), 0.1, 60),
             PreferAffectedLand = GetBool(map, "prefer_affected_land", true),
             SimulationEnabled = GetBool(simulation, "enabled", true),
+            SimulationShowMainlandStations = GetBool(simulation, "show_mainland_stations", false),
             SimulationTitle = GetString(simulation, "title", Strings.SimulationDefaultTitle),
             SimulationIsWarning = GetBool(simulation, "is_warning", true),
             SimulationIsFinal = GetBool(simulation, "is_final", false),
@@ -281,6 +284,7 @@ public sealed class AppSettings
             HistorySlideOutMs = GetMilliseconds(display, "history_slide_out_ms", 200),
             ShowJmaSource = GetBool(display, "show_jma_source", true),
             ShowCencSource = GetBool(display, "show_cenc_source", true),
+            ShowCwaSource = GetBool(display, "show_cwa_source", true),
             PopupOnEarthquakeWarning = GetBool(alerts, "popup_on_earthquake_warning", true),
             PopupOnLocalFelt = GetBool(alerts, "popup_on_local_felt", false),
             PopupOnLocalStrong = GetBool(alerts, "popup_on_local_strong", false),
@@ -545,6 +549,7 @@ public sealed class AppSettings
         history_slide_out_ms = 200
         show_jma_source = true
         show_cenc_source = true
+        show_cwa_source = true
 
         [nhk_ticker]
         enabled = true
@@ -634,9 +639,9 @@ public sealed class AppSettings
         [kyoshin_monitor]
         # Yahoo! JAPAN / NIED live station dots. Uses the system proxy. Always off during Wolfx replay.
         enabled = true
-        # Station style: mix, nied, srev
+        # Live and fictional station dot styles: mix, nied, srev
         style = "mix"
-        # Show numbered station markers for shindo 1 and above at map zoom level 4 or higher.
+        # Show station numbers (shindo or mainland intensity) from level 1 at map zoom 4 and above.
         show_shindo = true
 
         [jma_flash]
@@ -658,6 +663,8 @@ public sealed class AppSettings
 
         [simulation]
         enabled = true
+        # Show mainland stations only during their own fictional CENC warning.
+        show_mainland_stations = false
         title = "F9 模拟地震预警"
         is_warning = true
         is_final = false

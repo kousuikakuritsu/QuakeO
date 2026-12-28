@@ -83,6 +83,7 @@ public sealed class MapCanvas : Control, IDisposable
     internal IReadOnlyDictionary<string, string>? TsunamiNames => _tsunamiLayer?.Names;
     private IntensityRegionLayer[] _intensityLayers = [];
     private Earthquake[] _earthquakes = [];
+    private readonly SWaveFade.GradientCache _waveGradients = new();
     private WavePathState[] _wavePathStates = [];
     private Earthquake? _earthquake;
     private EarthquakeInformation? _earthquakeInformation;
@@ -346,7 +347,12 @@ public sealed class MapCanvas : Control, IDisposable
             FlashAreas = null;
         var estimatesChanged = estimate is not null || _informationEstimate is not null;
         IntensityRegionScale? scale = information is { IsVirtual: true } && observations is not null
-            ? information.Source == EarthquakeSource.Jma ? IntensityRegionScale.JapanShindo : IntensityRegionScale.ChinaMacroseismic
+            ? information.Source switch
+            {
+                EarthquakeSource.Jma => IntensityRegionScale.JapanShindo,
+                EarthquakeSource.Cwa => IntensityRegionScale.TaiwanCwa,
+                _ => IntensityRegionScale.ChinaMacroseismic
+            }
             : null;
         var scaleChanged = _virtualObservationScale != scale;
         if (!estimatesChanged && !scaleChanged && ReferenceEquals(_observations, observations))
@@ -690,6 +696,7 @@ public sealed class MapCanvas : Control, IDisposable
         _tsunamiWake.Stop();
         _estimateBlink.Stop();
         ReleaseBackground();
+        _waveGradients.Dispose();
         _tsunamiLayer?.Dispose();
         _tileCache?.Dispose();
     }
@@ -1434,15 +1441,15 @@ public sealed class MapCanvas : Control, IDisposable
     }
 
     private static bool ForecastInputsChanged(
-        IReadOnlyList<Earthquake> previous,
+        Earthquake[] previous,
         IReadOnlyList<Earthquake> current)
     {
-        if (previous.Count != current.Count)
+        if (previous.Length != current.Count)
         {
             return true;
         }
 
-        for (var index = 0; index < previous.Count; index++)
+        for (var index = 0; index < previous.Length; index++)
         {
             var oldEarthquake = previous[index];
             var newEarthquake = current[index];
@@ -1503,8 +1510,17 @@ public sealed class MapCanvas : Control, IDisposable
 
     internal void SetMainlandStations(QuakeO.Services.KyoshinFrame? frame)
     {
-        _mainlandStations ??= new KyoshinLayer(_settings, mainland: true);
-        _mainlandStations.Update(frame);
+        if (frame is null)
+        {
+            if (_mainlandStations is null)
+                return;
+            _mainlandStations = null;
+        }
+        else
+        {
+            _mainlandStations ??= new KyoshinLayer(_settings, mainland: true);
+            _mainlandStations.Update(frame);
+        }
         InvalidateVisual();
     }
 
@@ -1882,7 +1898,8 @@ public sealed class MapCanvas : Control, IDisposable
             Bounds.Height / 2 + centerY * pixelsPerMeter)))
         {
             if (state.Fade is { } fade && innerDistance < angularDistance)
-                context.Custom(fade.CreateDrawOperation(geometryBounds, brush.Color, centerOpacity));
+                context.Custom(fade.CreateDrawOperation(geometryBounds, brush.Color, centerOpacity,
+                    pixelsPerMeter, _waveGradients));
             if (fillStroke)
                 context.DrawGeometry(brush, null, state.Geometry);
             else
@@ -1909,7 +1926,7 @@ public sealed class MapCanvas : Control, IDisposable
         return WaveSegmentCounts[^1];
     }
 
-    private static Geometry CreateWaveGeometry(
+    private static StreamGeometry CreateWaveGeometry(
         WavePathState state,
         double angularDistance,
         double innerDistance,
@@ -2049,7 +2066,7 @@ public sealed class MapCanvas : Control, IDisposable
 
     private Pen GetInformationEpicenterPen(EarthquakeInformation information)
     {
-        var shindo = information.Source == EarthquakeSource.Jma;
+        var shindo = information.UsesShindo;
         var band = shindo
             ? Shindo.GetBand(Shindo.Parse(information.MaximumIntensity))
             : AppSettings.ParseChinaIntensity(information.MaximumIntensity).Band;
@@ -2150,7 +2167,7 @@ public sealed class MapCanvas : Control, IDisposable
         public int Segments { get; set; }
         public double HalfWidth { get; set; }
         public double LastInnerDistance { get; set; }
-        public Geometry? Geometry { get; set; }
+        public StreamGeometry? Geometry { get; set; }
         public double LastAngularDistance { get; set; }
         public Pen? ScaledPen { get; set; }
         public double PenScale { get; set; }

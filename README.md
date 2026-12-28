@@ -2,10 +2,10 @@
 QuakeO是一个主要基于wolfx API制作的地震预警和地震信息可视化桌面应用，基于C#+Avalonia+SkiaSharp开发。
 提供Windows和Linux应用程序，推荐Windows 10和Ubuntu 22.04及以上64位系统使用。其他系统可自行测试兼容性。
 # 主要功能
-- 接收中国地震局和日本气象厅的地震预警速报。
+- 接收中国地震局（CEA）、日本气象厅（JMA）和台湾中央气象署（CWA）的地震预警。
 - 接收中国地震台网和日本气象厅的地震信息。
 - 接收日本气象厅海啸信息。
-- 获取NIED強震モニタ测站数据并显示。
+- 显示 NIED 強震モニタ测站数据，支持混合、NIED、SREV 三种显示风格，可选择是否显示测站震度数字。
 # 注意事项
 - 本应用程序仅作为学习使用。
 - 本应用程序使用非官方数据源，可能出现错误。一切信息请以官方发布为准。
@@ -13,7 +13,7 @@ QuakeO是一个主要基于wolfx API制作的地震预警和地震信息可视�
 - 按下 **F1** 打开设置面板，有新版本时可从侧栏前往 GitHub 下载。
 - 按下 **F2** 查看关于页面和手动检查更新。首次打开设置或关于页面时自动检查 GitHub 最新正式版。
 # 数据来源
-- 地震预警（CEA/JMA）、地震信息（CENC/JMA）、地震列表（CENC/JMA）、海啸信息（JMA）：[Wolfx Open API](https://wolfx.jp/zh/docs/open-api)（请注意参考接口文档）
+- 通过 [Wolfx Open API](https://wolfx.jp/zh/docs/open-api) 接收地震预警（CEA/JMA/CWA）、地震信息和地震列表（CENC/JMA）及海啸信息（JMA）。
 - 地震信息(JMA)：[日本气象厅](https://www.jma.go.jp/jma/index.html)
 - NIED测站数据：[Yahoo! JAPAN](https://www.yahoo.co.jp/)
 - 中国烈度模型的近场校准采用刘奕君、席楠、戴丹青、支明、蔡静等（2024）在[国家地震科学数据中心](https://data.earthquake.cn/gxdt/info/2024/334671846.html)发布的强震动参数数据。地图按县域内距震中最近的位置估算，所在地按实际位置估算，并采用较保守的修正量。两者都可能与台站实测值和信息卡上的最大烈度不同。
