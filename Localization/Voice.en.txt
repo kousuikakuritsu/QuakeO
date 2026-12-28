@@ -1,0 +1,51 @@
+A major tsunami warning has been issued.
+The major tsunami warning has been updated.
+The major tsunami warning has been lifted.
+A tsunami warning has been issued.
+The tsunami warning has been updated.
+The alert has been downgraded to a tsunami warning.
+The tsunami warning has been lifted.
+A tsunami advisory has been issued.
+The tsunami advisory has been updated.
+The alert has been downgraded to a tsunami advisory.
+The tsunami advisory has been lifted.
+A tsunami forecast has been issued. Slight sea level changes are expected.
+Tsunami observations.
+All major tsunami warnings, tsunami warnings and tsunami advisories have been lifted.
+Earthquake early warning.
+Be prepared for shaking.
+Be prepared for strong shaking.
+One hundred seconds
+Ninety seconds
+Eighty seconds
+Seventy seconds
+Sixty seconds
+Fifty seconds
+Forty seconds
+Thirty seconds
+Twenty seconds
+Fifteen seconds
+Ten
+Nine
+Eight
+Seven
+Six
+Five
+Four
+Three
+Two
+One
+The S wave has arrived.
+A strong S wave has arrived.
+The Japan Meteorological Agency has cancelled the previous earthquake early warning.
+A moderately strong earthquake has occurred.
+An earthquake with a maximum seismic intensity of one has occurred.
+An earthquake with a maximum seismic intensity of two has occurred.
+An earthquake with a maximum seismic intensity of three has occurred.
+A moderately strong earthquake with a maximum seismic intensity of four has occurred.
+A strong earthquake with a maximum seismic intensity of five lower has occurred.
+A strong earthquake with a maximum seismic intensity of five upper has occurred.
+A very strong earthquake with a maximum seismic intensity of six lower has occurred.
+A very strong earthquake with a maximum seismic intensity of six upper has occurred.
+A major earthquake with a maximum seismic intensity of seven has occurred.
+A strong earthquake has occurred overseas.

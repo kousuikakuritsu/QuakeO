@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using QuakeO.Configuration;
 using QuakeO.Services;
@@ -25,6 +26,53 @@ public partial class SettingsWindow : Window
     private bool _advancedUnlocked;
     internal event Action? LocationPickRequested;
     internal event Action? AboutRequested;
+    internal event Action<int>? VoicePreviewRequested;
+    internal event Action? EdgeRetryRequested;
+    private readonly Dictionary<int, (TextBlock Label, Button Preview)> _voiceRows = [];
+    private string _edgeStatus = "";
+
+    internal void ShowEdgeStatus(string message, int ready)
+    {
+        SpeechProgress.Value = ready;
+        _edgeStatus = message;
+        if (EdgeRetry.IsVisible)
+            Description.Text = message;
+    }
+
+    private void RefreshVoicePage()
+    {
+        string Value(string id) => _store.Get(Setting.All.First(f => f.Id == id));
+        var mode = Value("voice.mode");
+        var custom = mode == "custom";
+        var command = custom && Value("voice.custom_transport") == "command";
+        var online = mode == "edge" || custom;
+        var language = online ? _store.Get(Setting.All.First(f => f.Id == "voice.edge_language")) : "ja";
+        var page = Categories.SelectedIndex >= 0 && Setting.Groups[Categories.SelectedIndex].Title == Strings.Group_Voice &&
+            string.IsNullOrWhiteSpace(Search.Text);
+        EdgeRetry.IsVisible = SpeechProgress.IsVisible = page && online;
+        if (page)
+            Description.Text = online && _edgeStatus.Length > 0 ? _edgeStatus : Strings.SaveHelp;
+        foreach (var (field, row) in _rows)
+        {
+            if (field.Section != "voice" || field.VoiceLine.HasValue || field.Key == "mode")
+                continue;
+            row.IsVisible = !page || field.Key switch
+            {
+                "tone" => !online,
+                "edge_zh" or "edge_ja" or "edge_en" => mode == "edge" && field.Key == "edge_" + language,
+                "custom_transport" or "custom_voice" => custom,
+                "custom_url" or "custom_body" => custom && !command,
+                "custom_program" or "custom_args" => command,
+                _ => online
+            };
+        }
+        foreach (var (index, controls) in _voiceRows)
+        {
+            controls.Label.Text = VoiceSettings.Label(language, index);
+            controls.Preview.IsEnabled = online || VoiceSettings.Tones.Length > 0;
+            Avalonia.Automation.AutomationProperties.SetName(controls.Preview, $"{Strings.VoicePreview} {controls.Label.Text}");
+        }
+    }
     private SettingsStore _store = null!;
     private Action<AppSettings, Setting> _apply = null!;
 
@@ -32,6 +80,7 @@ public partial class SettingsWindow : Window
     {
         InitializeComponent();
         About.Content = string.Format(Strings.AboutShortcut, GitHubReleases.CurrentLabel);
+        EdgeRetry.Click += (_, _) => EdgeRetryRequested?.Invoke();
         About.Click += (_, _) => AboutRequested?.Invoke();
         UpdateLink.NavigateUri = GitHubReleases.LatestPage;
         ConfirmRisk.Click += (_, _) =>
@@ -144,7 +193,11 @@ public partial class SettingsWindow : Window
             f.Id.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             f.Hint.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
         Heading.Text = query.Length == 0 ? group.Title : string.Format(Strings.SearchResults, items.Length);
-        Description.Text = items.Length == 0 ? Strings.NoResults :
+        var showCaches = query.Length == 0 ? group.Title == Strings.Group_Cache :
+            Strings.Group_Cache.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            query.Equals("cache", StringComparison.OrdinalIgnoreCase);
+        DisplayCaches(showCaches);
+        Description.Text = showCaches ? Strings.CachePageHelp : items.Length == 0 ? Strings.NoResults :
             items.Any(f => f.IsColor) ? Strings.ColorHelp :
             Strings.SaveHelp;
         AdvancedWarning.IsVisible = items.Any(f => f.IsAdvanced);
@@ -157,12 +210,13 @@ public partial class SettingsWindow : Window
             row.IsEnabled = !field.IsAdvanced || _advancedUnlocked;
             Rows.Children.Add(row);
         }
+        RefreshVoicePage();
         Scroller.Offset = default;
     }
 
     private Border CreateRow(Setting field)
     {
-        var wide = field.Key is "websocket_url" or "title";
+        var wide = field.Key is "websocket_url" or "title" or "custom_program" or "custom_args" or "custom_url" or "custom_body" || field.Id == "cache.directory";
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
@@ -170,8 +224,15 @@ public partial class SettingsWindow : Window
             ColumnSpacing = 12,
             RowSpacing = wide ? 9 : 0
         };
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        title.Children.Add(new TextBlock { Text = field.Label, FontSize = 15, FontWeight = FontWeight.Medium });
+        var title = new StackPanel
+        {
+            Orientation = field.Section == "voice" ? Orientation.Vertical : Orientation.Horizontal,
+            Spacing = 10
+        };
+        title.Children.Add(new TextBlock
+        {
+            Text = field.Label, FontSize = 15, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap
+        });
         if (field.IsAdvanced)
             title.Children.Add(new TextBlock { Text = Strings.Advanced, FontSize = 12, Foreground = Amber, VerticalAlignment = VerticalAlignment.Center });
         if (field.Restart)
@@ -185,6 +246,50 @@ public partial class SettingsWindow : Window
         var editor = CreateEditor(field, wide);
         editor.Tag = field.Id;
         Avalonia.Automation.AutomationProperties.SetName(editor, field.Label);
+        if (field.Id is "cache.directory" or "voice.custom_program" && editor is TextBox input)
+        {
+            var browse = new Button { Content = Strings.BrowsePath };
+            browse.Click += async (_, _) =>
+            {
+                try
+                {
+                    IStorageItem? item = field.Id == "cache.directory"
+                        ? (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = field.Label })).FirstOrDefault()
+                        : (await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = field.Label })).FirstOrDefault();
+                    if (item?.TryGetLocalPath() is { } path)
+                    {
+                        input.Text = path;
+                        Flush();
+                    }
+                }
+                catch (Exception ex) { ShowError(ex.Message); }
+            };
+            Grid.SetColumn(browse, 1);
+            editor = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { input, browse } };
+        }
+        if (field.VoiceLine is int line)
+        {
+            var preview = new Button
+            {
+                Content = Strings.VoicePreview,
+                Padding = new Thickness(12, 5),
+                CornerRadius = new CornerRadius(6),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsEnabled = VoiceSettings.Tones.Length > 0
+            };
+            Avalonia.Automation.AutomationProperties.SetName(preview, $"{Strings.VoicePreview} {field.Label}");
+            _voiceRows[line] = ((TextBlock)title.Children[0], preview);
+            preview.Click += (_, _) =>
+            {
+                Flush();
+                VoicePreviewRequested?.Invoke(line);
+            };
+            editor = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 12,
+                Children = { preview, editor }
+            };
+        }
         if (wide)
         {
             Grid.SetColumnSpan(labels, 2);
@@ -232,6 +337,78 @@ public partial class SettingsWindow : Window
             };
             return toggle;
         }
+        if (field.Id is "cache.mode" or "voice.custom_transport")
+        {
+            var cache = field.Section == "cache";
+            string[] values = cache ? ["system", "program", "custom"] : ["http", "command"];
+            var selector = new ComboBox
+            {
+                ItemsSource = cache ? new[] { Strings.CacheSystem, Strings.CacheProgram, Strings.CacheCustom }
+                    : new[] { Strings.TtsHttp, Strings.TtsCommand },
+                SelectedIndex = Math.Max(0, Array.IndexOf(values, current)),
+                Width = 212
+            };
+            selector.SelectionChanged += (_, _) =>
+            {
+                if (selector.SelectedIndex < 0 || _store.Get(field) == values[selector.SelectedIndex])
+                    return;
+                Flush();
+                Save(field, values[selector.SelectedIndex]);
+                selector.SelectedIndex = Math.Max(0, Array.IndexOf(values, _store.Get(field)));
+                if (_errors.Remove(field, out var error))
+                {
+                    _rows[field].BorderBrush = null;
+                    UpdateFooter();
+                    ShowError(error);
+                }
+                RefreshVoicePage();
+            };
+            return selector;
+        }
+        if (field.Section == "voice" && field.Default is string && !field.Key.StartsWith("custom_", StringComparison.Ordinal))
+        {
+            var mode = field.Key == "mode";
+            string[] values = field.Key switch
+            {
+                "mode" => ["off", "fixed", "edge", "custom"],
+                "tone" => VoiceSettings.Tones,
+                "edge_language" => EdgeVoice.Languages,
+                _ => EdgeVoice.Voices(field.Key[5..])
+            };
+            var choices = new ComboBox { Width = 192 };
+            if (mode)
+            {
+                choices.Items.Add(Strings.VoiceOff);
+                choices.Items.Add(new ComboBoxItem { Content = Strings.VoiceFixed, IsEnabled = VoiceSettings.Tones.Length > 0 });
+                choices.Items.Add(Strings.VoiceOnline);
+                choices.Items.Add(Strings.VoiceCustom);
+            }
+            else if (field.Key == "edge_language")
+                choices.ItemsSource = new[] { Strings.EdgeJapanese, Strings.EdgeChinese, Strings.EdgeEnglish };
+            else if (values.Length == 0)
+            {
+                choices.Items.Add(Strings.VoiceMissing);
+                choices.IsEnabled = false;
+            }
+            else
+                choices.ItemsSource = values;
+            int Selected()
+            {
+                var index = Array.IndexOf(values, _store.Get(field));
+                return index >= 0 ? index : Math.Max(0, Array.IndexOf(values, "teto"));
+            }
+            choices.SelectedIndex = Selected();
+            choices.SelectionChanged += (_, _) =>
+            {
+                if ((uint)choices.SelectedIndex >= (uint)values.Length || choices.SelectedIndex == Selected())
+                    return;
+                Flush();
+                Save(field, values[choices.SelectedIndex]);
+                choices.SelectedIndex = Selected();
+                RefreshVoicePage();
+            };
+            return choices;
+        }
         if (field.IsShindo || field.Id is "kyoshin_monitor.style" or "app.mode")
         {
             string[] values = field.IsShindo ? Setting.ShindoChoices : field.Id == "app.mode"
@@ -261,6 +438,8 @@ public partial class SettingsWindow : Window
         var box = new TextBox { Text = current, PlaceholderText = field.IsCoordinate ? Strings.NotSet : "" };
         if (!wide)
             box.Width = 132;
+        if (field.Key is "custom_args" or "custom_body")
+            box.TextWrapping = TextWrapping.Wrap;
         if (field.IsCoordinate)
             _coordinates[field] = box;
         ColorPicker? preview = null;

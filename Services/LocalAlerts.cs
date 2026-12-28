@@ -14,10 +14,9 @@ internal static class LocalAlerts
         LocalForecast? selected = null;
         for (var i = 0; i < events.Count; i++)
         {
-            if (events[i].Local is not { Strong: true } candidate)
+            if (events[i].Local is not { Strong: true } candidate || candidate.Arrival <= now)
                 continue;
 
-            // Prefer the next S arrival. Once all have arrived, keep the most recent one.
             if (selected is { } current && !TakesPriority(candidate, current, now))
                 continue;
             selected = candidate;
@@ -53,7 +52,7 @@ internal static class LocalAlerts
         };
 
     public static (LocalForecast? Forecast, EarthquakeSound? Sound) Advance(
-        IReadOnlyList<EarthquakeLifecycle> events, DateTimeOffset now)
+        IReadOnlyList<EarthquakeLifecycle> events, DateTimeOffset now, VoicePlayer? voice = null)
     {
         EarthquakeLifecycle? next = null;
         LocalForecast? latest = null;
@@ -79,6 +78,10 @@ internal static class LocalAlerts
 
         // At a handoff, prioritize the arrival over a simultaneous countdown tick.
         var tick = next?.LocalSound(now);
+        if (sound.HasValue)
+            voice?.Speak(VoiceLines.Local(sound.Value));
+        else if (next is not null)
+            voice?.Speak(next.CountdownLine(now), next);
         return (next?.Local ?? latest, sound ?? tick);
     }
 }

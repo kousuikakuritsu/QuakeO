@@ -215,7 +215,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(sound))
         };
 
-    private static Task PlayFileAsync(string path, CancellationToken cancellationToken)
+    internal static Task PlayFileAsync(string path, CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -238,14 +238,15 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
     [SupportedOSPlatform("windows")]
     private static async Task PlayOnWindowsAsync(string path, CancellationToken cancellationToken)
     {
-        using var reader = new WaveFileReader(path);
+        using WaveStream reader = IsFlac(path) ? new MediaFoundationReader(path) : new WaveFileReader(path);
         using var output = new WaveOut();
         var playbackStopped = new TaskCompletionSource<StoppedEventArgs>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         output.PlaybackStopped += (_, args) => playbackStopped.TrySetResult(args);
         output.Init(reader);
-        using var cancellationRegistration = cancellationToken.Register(output.Stop);
+        cancellationToken.ThrowIfCancellationRequested();
         output.Play();
+        using var cancellationRegistration = cancellationToken.Register(output.Stop);
 
         var result = await playbackStopped.Task;
         cancellationToken.ThrowIfCancellationRequested();
@@ -255,11 +256,17 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
         }
     }
 
+    private static bool IsFlac(string path) =>
+        Path.GetExtension(path).Equals(".flac", StringComparison.OrdinalIgnoreCase);
+
     private static async Task PlayOnLinuxAsync(string path, CancellationToken cancellationToken)
     {
         var failures = new List<string>();
         foreach (var (executable, quiet) in LinuxPlayers)
         {
+            // aplay would interpret compressed data as raw samples.
+            if (executable == "aplay" && IsFlac(path))
+                continue;
             try
             {
                 await PlayWithProcessAsync(executable, path, cancellationToken, quiet);
@@ -289,6 +296,7 @@ public sealed class EarthquakeAudioService : IAsyncDisposable
         CancellationToken cancellationToken,
         bool quiet = false)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var startInfo = new ProcessStartInfo
         {
             FileName = executable,

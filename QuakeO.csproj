@@ -3,7 +3,7 @@
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
         <TargetFramework>net11.0</TargetFramework>
-        <Version>1.1.1</Version>
+        <Version>1.2.0</Version>
         <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
@@ -34,6 +34,7 @@
         <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.2" />
         <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
         <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+        <PackageReference Include="NLayer" Version="3.1.1" />
         <PackageReference Include="NAudio" Version="3.4.0" />
         <PackageReference Include="SkiaSharp" Version="4.159.0" />
         <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
@@ -65,11 +66,14 @@
         <AvaloniaResource Include="Fonts/*.ttf" />
         <AvaloniaResource Include="Fonts/*.otf" />
         <None Update="Fonts/*-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <EmbeddedResource Include="Localization/JapanPlaces.en.json" LogicalName="QuakeO.JapanPlaces.en.json" WithCulture="false" />
+        <None Update="ThirdParty/Novolis/*.txt;ThirdParty/Novolis/*.md;Localization/JapanPlaces.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <EmbeddedResource Include="Data/travel-times.bin" LogicalName="QuakeO.TravelTimes" />
         <None Update="config.toml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
         <None Remove="config.local.toml;config.local.toml.*.tmp" />
         <None Update="Data/**/*.geojson" CopyToOutputDirectory="PreserveNewest" />
         <None Update="Data/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+        <None Update="Voices/QuakeO.txt;Voices/*/*-QuakeO.flac;Localization/Voice.*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Update="SFX/**/*.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
 

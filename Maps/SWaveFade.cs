@@ -9,7 +9,7 @@ namespace QuakeO.Maps;
 
 // Both edges always follow the projected geodesics. Only the interpolation
 // between them can use a two-center gradient when projection distortion is small.
-internal sealed class SWaveFade(int segments)
+internal sealed class SWaveFade(int segments, bool split = false)
 {
     private readonly SKPoint[] _outer = new SKPoint[segments];
     private readonly SKPoint[] _inner = new SKPoint[segments];
@@ -32,7 +32,7 @@ internal sealed class SWaveFade(int segments)
         var (outer, radius) = Circle(_outer);
         var (inner, start) = Circle(_inner);
         var width = radius - start - Math.Abs(outer.Y - inner.Y);
-        if (start >= 0 && width > 0 && outer.X == inner.X &&
+        if (!split && start >= 0 && width > 0 && outer.X == inner.X &&
             Fits(_outer, outer, radius, width * 0.01f) && Fits(_inner, inner, start, width * 0.01f))
         {
             using var builder = new SKPathBuilder();
@@ -55,7 +55,17 @@ internal sealed class SWaveFade(int segments)
         var colors = _colors ??= new SKColor[points.Length];
         for (var i = 0; i <= segments; i++)
         {
+            // Repeat the last and next vertices at the cut. The connecting
+            // triangles have zero area, so neither half paints over the map.
+            if (split && i == segments / 2)
+            {
+                points[2 * i] = _inner[i - 1];
+                points[2 * i + 1] = _outer[i];
+                continue;
+            }
             var j = i == segments ? 0 : i;
+            if (split && i > segments / 2)
+                j = i - 1;
             points[2 * i] = _outer[j];
             points[2 * i + 1] = _inner[j];
             colors[2 * i] = front;

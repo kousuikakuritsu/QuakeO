@@ -49,6 +49,9 @@
       <StackPanel Margin="2,0,10,16" Spacing="5">
         <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold" />
         <TextBlock x:Name="Description" Classes="muted" TextWrapping="Wrap" />
+        <ProgressBar x:Name="SpeechProgress" IsVisible="False" Height="6" Minimum="0" Maximum="51"
+                     Foreground="#73E1C2" Background="#294259" />
+        <Button x:Name="EdgeRetry" IsVisible="False" Content="{x:Static loc:Strings.EdgeRetry}" Padding="10,4" />
         <Border x:Name="AdvancedWarning" IsVisible="False" Margin="0,6,0,0" Background="#382D20"
                 BorderBrush="#866039" BorderThickness="1" CornerRadius="7" Padding="12,9">
           <StackPanel Spacing="8">
@@ -62,7 +65,26 @@
                 Margin="0,6,0,0" Background="#74DDE4" Foreground="#102534" FontWeight="SemiBold" />
       </StackPanel>
       <ScrollViewer Grid.Row="1" x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="Rows" Spacing="5" Margin="0,0,12,10" />
+        <StackPanel Margin="0,0,12,10" Spacing="5">
+          <StackPanel x:Name="CachePanel" IsVisible="False" Spacing="6" Margin="0,0,0,4">
+            <Border Background="#132E3D" CornerRadius="8" Padding="15,11">
+              <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="6" ColumnSpacing="12">
+                <TextBlock x:Name="CacheTotal" Foreground="#73E1C2" FontSize="19" FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <Button x:Name="RefreshCaches" Grid.Column="1" Content="{x:Static loc:Strings.CacheRefresh}"
+                        HorizontalAlignment="Right" Padding="12,5" />
+                <TextBlock x:Name="CacheRoot" Grid.Row="1" Classes="muted" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+                <Button x:Name="ChangeCacheLocation" Grid.Column="1" Grid.Row="1"
+                        Content="{x:Static loc:Strings.CacheChooseLocation}" Padding="6,2"
+                        FontSize="13" Foreground="#A7BBCC" Background="Transparent" />
+              </Grid>
+            </Border>
+            <TextBlock x:Name="CacheMessage" IsVisible="False" TextWrapping="Wrap" Margin="2,2" FontSize="13" />
+            <StackPanel x:Name="CacheRows" Spacing="5" />
+          </StackPanel>
+          <StackPanel x:Name="Rows" Spacing="5" />
+        </StackPanel>
       </ScrollViewer>
     </Grid>
     <Border Grid.Row="1" Grid.ColumnSpan="2" BorderThickness="0,1,0,0" BorderBrush="#31465A"

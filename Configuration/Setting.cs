@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Media;
 using QuakeO.Models;
+using QuakeO.Services;
 using Tomlyn.Model;
 
 namespace QuakeO.Configuration;
@@ -13,6 +14,7 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
     internal string Section { get; } = Id.Split('.')[0];
     internal string Key { get; } = Id.Split('.')[1];
     internal object? Default => Read(Defaults);
+    internal int? VoiceLine { get; init; }
     internal bool IsColor => Section == "colors" && Default is string;
     internal bool IsPalette => Section == "colors" && !Restart && Key is not ("p_wave" or "s_wave" or "s_wave_warning");
     internal bool IsCoordinate => Section == "location" && Key is "latitude" or "longitude";
@@ -60,6 +62,18 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             if (IsColor)
                 return TryColor(text, out var color) ? Hex(color) :
                     throw new FormatException(Strings.InvalidColor);
+            if (Id == "cache.directory" || Id == "voice.custom_program")
+            {
+                if (text.Length > 0 && !Path.IsPathFullyQualified(text))
+                    throw new FormatException(Id == "cache.directory" ? Strings.CacheInvalid : Strings.TtsInvalidProgram);
+                return text;
+            }
+            if (Id == "voice.custom_url" && !CustomSpeech.ValidUrl(text))
+                throw new FormatException(Strings.TtsInvalidUrl);
+            if (Id == "voice.custom_args")
+                CustomSpeech.Arguments(text);
+            if (Id == "voice.custom_body")
+                CustomSpeech.ValidateBody(text);
             if (Key == "websocket_url" && (!Uri.TryCreate(text, UriKind.Absolute, out var url) ||
                 url.Scheme is not ("ws" or "wss") || url.Host.Length == 0 || url.Fragment.Length > 0))
                 throw new FormatException(Strings.InvalidWebSocket);
@@ -215,8 +229,29 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("sounds.tsunami_alert", Strings.Setting_sounds_tsunami_alert),
             new("sounds.tsunami_clear", Strings.Setting_sounds_tsunami_clear)
         ]),
+        (Strings.Group_Voice, [
+            new("voice.mode", Strings.VoiceMode, Strings.VoiceModeHint + " " + Strings.EdgeNote),
+            new("voice.tone", Strings.VoiceTone),
+            new("voice.edge_language", Strings.EdgeLanguage),
+            new("voice.custom_transport", Strings.TtsTransport, Strings.TtsCustomHint),
+            new("voice.custom_url", Strings.TtsUrl, Strings.TtsUrlHint),
+            new("voice.custom_body", Strings.TtsBody, Strings.TtsBodyHint),
+            new("voice.custom_program", Strings.TtsProgram, Strings.TtsProgramHint),
+            new("voice.custom_args", Strings.TtsArgs, Strings.TtsArgsHint),
+            new("voice.custom_voice", Strings.TtsVoice),
+            new("voice.edge_ja", Strings.EdgeTone + " · " + Strings.EdgeJapanese),
+            new("voice.edge_zh", Strings.EdgeTone + " · " + Strings.EdgeChinese),
+            new("voice.edge_en", Strings.EdgeTone + " · " + Strings.EdgeEnglish),
+            new("voice.edge_rate", Strings.EdgeRate, Strings.EdgeRateHint, -50, 100),
+            new("voice.announce_source", Strings.EdgeSource, Strings.EdgeSourceHint),
+            new("voice.announce_areas", Strings.EdgeAreas, Strings.EdgeAreasHint),
+            .. VoiceSettings.Lines()
+        ]),
+        (Strings.Group_Cache, []),
         (Strings.Group_Advanced, [
             new("app.mode", Strings.RunModeLabel, Strings.RunModeHint, Restart: true),
+            new("cache.mode", Strings.CacheMode, Strings.CacheHint, Restart: true),
+            new("cache.directory", Strings.CacheFolder, Strings.CacheFolderHint, Restart: true),
             new("display.debug", Strings.Setting_display_debug, Strings.Setting_display_debugHint),
             new("wolfx.websocket_url", Strings.Setting_wolfx_websocket_url, Strings.Setting_wolfx_websocket_urlHint, Restart: true),
             new("wolfx.reply_to_heartbeat", Strings.Setting_wolfx_reply_to_heartbeat, Strings.Setting_wolfx_reply_to_heartbeatHint),

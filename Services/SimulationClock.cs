@@ -16,9 +16,10 @@ internal sealed class SimulationClock(TimeProvider source) : TimeProvider
 
     public override DateTimeOffset GetUtcNow() => At(source.GetTimestamp());
 
-    internal bool SetFast(bool fast, bool hasActiveAlerts)
+    internal bool SetFast(bool fast, bool hasActiveAlerts, bool doubleSpeed = false)
     {
-        var rate = !fast ? 1 : hasActiveAlerts ? AlertRate : IdleRate;
+        var fastRate = hasActiveAlerts ? AlertRate : IdleRate;
+        var rate = fast ? fastRate * (doubleSpeed ? 2 : 1) : 1;
         if (Rate == rate)
             return false;
         var now = source.GetTimestamp();

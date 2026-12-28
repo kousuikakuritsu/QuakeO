@@ -11,7 +11,8 @@ internal readonly record struct KyoshinStation(double Latitude, double Longitude
 internal sealed record KyoshinFrame(DateTimeOffset Time, KyoshinStation[] Stations, byte[] Levels)
 {
     internal const byte Missing = byte.MaxValue;
-    internal const byte SimulatedQuiet = 3;
+    // A quiet virtual station has a valid zero reading, not weak motion or missing data.
+    internal const byte SimulatedQuiet = 0;
     internal bool IsStale(DateTimeOffset now) => (now - Time).TotalSeconds is > 10 or < 0;
 }
 

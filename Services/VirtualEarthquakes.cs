@@ -172,7 +172,6 @@ internal sealed class VirtualEarthquakes
     {
         // Shared shindo renderer only. The two inversions never share picks.
         var levels = new byte[_displaySites.Length];
-        Array.Fill(levels, KyoshinFrame.SimulatedQuiet);
         void Merge(VirtualNetwork? network, int offset)
         {
             if (network is null)

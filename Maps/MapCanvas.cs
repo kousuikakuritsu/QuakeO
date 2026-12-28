@@ -1943,8 +1943,12 @@ public sealed class MapCanvas : Control, IDisposable
         var inner = hasFade ? Math.SinCos(innerDistance) : default;
         var bearingStride = WaveBearings.Length / segmentCount;
         var geometry = new StreamGeometry();
-        if (hasFade && state.Fade?.Segments != segmentCount)
-            state.Fade = new SWaveFade(segmentCount);
+        // A front enclosing a pole crosses the longitude cut opposite the epicenter.
+        // Sample both sides of each meridian separately instead of closing across the map.
+        var split = Math.Abs(latitude1) + angularDistance >= Math.PI / 2;
+        var samples = split ? segmentCount + 2 : segmentCount;
+        if (hasFade && state.Fade?.Segments != samples)
+            state.Fade = new SWaveFade(samples, split);
 
         Point Project((double Sin, double Cos) bearing, (double Sin, double Cos) distance)
         {
@@ -1964,9 +1968,13 @@ public sealed class MapCanvas : Control, IDisposable
             if (halfWidth > 0)
                 path.SetFillRule(FillRule.EvenOdd);
             var center = hasFade && innerDistance == 0 ? Project(WaveBearings[0], inner) : default;
-            for (var index = 0; index < segmentCount; index++)
+            for (var index = 0; index < samples; index++)
             {
-                var bearing = WaveBearings[index * bearingStride];
+                var step = split && index >= samples / 2 ? index - 1 : index;
+                var bearing = WaveBearings[step == segmentCount ? 0 : step * bearingStride];
+                // Signed zero selects +pi or -pi at the cut in Atan2.
+                if (split && (step == 0 || step == segmentCount / 2 || step == segmentCount))
+                    bearing.Sin = index < samples / 2 ? 0.0 : -0.0;
                 var point = Project(bearing, outer);
                 if (hasFade)
                     state.Fade!.SetPair(index, point, innerDistance == 0 ? center : Project(bearing, inner));
@@ -1980,8 +1988,10 @@ public sealed class MapCanvas : Control, IDisposable
                     inside[index] = point - offset;
                     point += offset;
                 }
-                if (index == 0)
+                if (index == 0 || (split && index == samples / 2))
                 {
+                    if (index != 0)
+                        path.EndFigure(false);
                     path.BeginFigure(point, halfWidth > 0);
                 }
                 else
@@ -1990,7 +2000,7 @@ public sealed class MapCanvas : Control, IDisposable
                 }
             }
 
-            path.EndFigure(true);
+            path.EndFigure(!split);
             if (halfWidth > 0)
             {
                 path.BeginFigure(inside[0], true);

@@ -9,7 +9,17 @@ internal sealed class EarthquakeLifecycle(double? maximumAffectedRegionDistanceK
     private DateTimeOffset? _finalOrTimeout;
     public LocalForecast? Local { get; private set; }
     private int _lastCountdown = 11;
+    private int _lastVoiceSecond = 101;
     private bool _arrivalHandled;
+    private bool _warningAnnounced;
+
+    public bool ShouldAnnounceWarning(Earthquake report)
+    {
+        if (_warningAnnounced || (report.Source == EarthquakeSource.Jma && !report.IsWarning))
+            return false;
+        _warningAnnounced = true;
+        return true;
+    }
 
     public void UpdateLocal(LocalForecast? forecast)
     {
@@ -17,8 +27,22 @@ internal sealed class EarthquakeLifecycle(double? maximumAffectedRegionDistanceK
         // Re-arm the countdown without replaying ticks on a serial-only update.
         if (Local is { } previous && forecast is { } revised &&
             (revised.Arrival - previous.Arrival).TotalSeconds >= 1)
+        {
             _lastCountdown = 11;
+            _lastVoiceSecond = 101;
+        }
         Local = forecast;
+    }
+
+    internal int? CountdownLine(DateTimeOffset now)
+    {
+        if (_arrivalHandled || Local is not { } local)
+            return null;
+        var seconds = local.SecondsLeft(now);
+        if (seconds >= _lastVoiceSecond)
+            return null;
+        _lastVoiceSecond = seconds;
+        return VoiceLines.Countdown(seconds);
     }
 
     // Sound state belongs to the event, even when another report takes focus.

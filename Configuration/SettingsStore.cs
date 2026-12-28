@@ -48,6 +48,10 @@ internal sealed class SettingsStore
         foreach (var (field, value) in parsed)
             if (field.Display(field.Read(saved)) != field.Display(value))
                 throw new InvalidDataException(Strings.SaveMismatch);
+        if (parsed.Any(p => p.Field.Section == "cache") &&
+            saved["cache"] is TomlTable cache && cache.TryGetValue("mode", out var location) && location is "custom" &&
+            (!cache.TryGetValue("directory", out var folder) || folder is not string path || !Path.IsPathFullyQualified(path)))
+            throw new InvalidDataException(Strings.CacheRequired);
         // Validate the complete next startup, even when applying only a live change.
         var settings = AppSettings.FromTable(_directory, saved, FilePath);
         var pending = RestartChanges(saved).ToArray();

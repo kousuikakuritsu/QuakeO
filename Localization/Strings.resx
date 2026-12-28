@@ -110,7 +110,7 @@
   <data name="Group_Location" xml:space="preserve"><value>所在地</value></data>
   <data name="Group_Map" xml:space="preserve"><value>地图与地震波</value></data>
   <data name="Group_Simulation" xml:space="preserve"><value>模拟</value></data>
-  <data name="Group_Sounds" xml:space="preserve"><value>声音</value></data>
+  <data name="Group_Sounds" xml:space="preserve"><value>音效</value></data>
   <data name="Group_Sources" xml:space="preserve"><value>数据来源</value></data>
   <data name="Group_Tsunami" xml:space="preserve"><value>海啸</value></data>
   <data name="HeightPlaceholder" xml:space="preserve"><value>如 3.5</value></data>
@@ -374,7 +374,7 @@
   <data name="Setting_location_felt_shindo" xml:space="preserve"><value>有感震度</value></data>
   <data name="Setting_location_felt_shindoHint" xml:space="preserve"><value>日本、台湾地区</value></data>
   <data name="Setting_location_fit_strong_alert" xml:space="preserve"><value>强有感时调整镜头</value></data>
-  <data name="Setting_location_fit_strong_alertHint" xml:space="preserve"><value>同时显示所在地和震央，避开信息框</value></data>
+  <data name="Setting_location_fit_strong_alertHint" xml:space="preserve"><value>同时显示所在地和震央，避开信息框。多条预警时优先聚焦横波最先抵达本地的强有感事件，全部抵达后恢复轮播。</value></data>
   <data name="Setting_location_latitude" xml:space="preserve"><value>所在地纬度</value></data>
   <data name="Setting_location_latitudeHint" xml:space="preserve"><value>北纬为正，南纬为负</value></data>
   <data name="Setting_location_longitude" xml:space="preserve"><value>所在地经度</value></data>
@@ -447,13 +447,12 @@
   <data name="Setting_wolfx_max_alert_age_seconds" xml:space="preserve"><value>推送最大有效时长</value></data>
   <data name="Setting_wolfx_max_alert_age_secondsHint" xml:space="preserve"><value>秒。过短可能过滤有效预警，过长可能接收旧报。</value></data>
   <data name="RunModeLabel" xml:space="preserve"><value>运行模式</value></data>
-  <data name="RunModeHint" xml:space="preserve"><value>重启后生效。回放使用 Wolfx 推送时间，关闭时间校验和其他实时数据源。架空模式完全离线，地震和海啸信息均为模拟，无法接收真实预警。</value></data>
+  <data name="RunModeHint" xml:space="preserve"><value>重启后生效。回放使用 Wolfx 推送时间，关闭时间校验和其他实时数据源。架空模式不接收真实预警，地震和海啸信息均为模拟。Edge TTS 和自定义网络语音服务仍可联网合成语音。</value></data>
   <data name="NormalMode" xml:space="preserve"><value>正常</value></data>
   <data name="ReplayMode" xml:space="preserve"><value>回放</value></data>
   <data name="FictionalMode" xml:space="preserve"><value>架空</value></data>
-  <data name="FictionalOffline" xml:space="preserve"><value>架空模式已离线，不接收真实预警</value></data>
-  <data name="FictionalIndicator" xml:space="preserve"><value>架空模式 · 离线模拟</value></data>
-  <data name="FictionalFast" xml:space="preserve"><value>架空模式 · 快进 {0}×</value></data>
+  <data name="FictionalOffline" xml:space="preserve"><value>架空模式不检查更新，不接收真实预警</value></data>
+  <data name="FictionalFast" xml:space="preserve"><value>{0}×</value></data>
   <data name="FictionalTitle" xml:space="preserve"><value>架空模式 · 模拟地震</value></data>
   <data name="FictionalCreate" xml:space="preserve"><value>生成地震</value></data>
   <data name="FictionalInstructions" xml:space="preserve"><value>按住空格查看波圈。按住 → 快进，有预警 10×，无预警 60×。&#10;F10 清除模拟地震，F12 单独解除模拟海啸。</value></data>
@@ -552,4 +551,96 @@
   <data name="NoUpdates" xml:space="preserve"><value>未发现更新的正式版</value></data>
   <data name="OpenRelease" xml:space="preserve"><value>查看更新并下载</value></data>
   <data name="CwaAlertTitle" xml:space="preserve"><value>強震即時警報</value></data>
+  <data name="Group_Voice" xml:space="preserve"><value>语音播报</value></data>
+  <data name="VoiceMode" xml:space="preserve"><value>播报方式</value></data>
+  <data name="VoiceModeHint" xml:space="preserve"><value>语音与音效可同时播放。切换合成参数后自动补齐台词缓存。</value></data>
+  <data name="VoiceTone" xml:space="preserve"><value>音色</value></data>
+  <data name="VoiceOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="VoiceFixed" xml:space="preserve"><value>固定音频文件</value></data>
+  <data name="VoiceOnline" xml:space="preserve"><value>Edge TTS</value></data>
+  <data name="VoiceCustom" xml:space="preserve"><value>自定义 TTS 服务</value></data>
+  <data name="VoiceMissing" xml:space="preserve"><value>未找到音色</value></data>
+  <data name="VoiceTsunami" xml:space="preserve"><value>海啸信息</value></data>
+  <data name="VoiceAlert" xml:space="preserve"><value>地震预警</value></data>
+  <data name="VoiceCountdown" xml:space="preserve"><value>横波抵达倒计时</value></data>
+  <data name="VoiceArrival" xml:space="preserve"><value>横波抵达</value></data>
+  <data name="VoiceCancel" xml:space="preserve"><value>JMA 取消报</value></data>
+  <data name="VoiceInformation" xml:space="preserve"><value>JMA 地震信息</value></data>
+  <data name="VoiceLine" xml:space="preserve"><value>语音 {0:00}</value></data>
+  <data name="VoicePreview" xml:space="preserve"><value>试听</value></data>
+  <data name="EdgeLanguage" xml:space="preserve"><value>播报语言</value></data>
+  <data name="EdgeJapanese" xml:space="preserve"><value>日语</value></data>
+  <data name="EdgeChinese" xml:space="preserve"><value>中文</value></data>
+  <data name="EdgeEnglish" xml:space="preserve"><value>英语</value></data>
+  <data name="EdgeRate" xml:space="preserve"><value>语速调整（%）</value></data>
+  <data name="EdgeRateHint" xml:space="preserve"><value>范围 −50 到 100。0 为原速，20 表示加快 20%。</value></data>
+  <data name="EdgeSource" xml:space="preserve"><value>播报震源信息</value></data>
+  <data name="EdgeSourceHint" xml:space="preserve"><value>收到各来源地震信息时播报震源、震级和深度。预警期间只播短句和倒计时。</value></data>
+  <data name="EdgeAreas" xml:space="preserve"><value>播报各地实测震度</value></data>
+  <data name="EdgeAreasHint" xml:space="preserve"><value>仅播报 JMA 实测震度 3 及以上地区，按震度从高到低分组。</value></data>
+  <data name="EdgeProgress" xml:space="preserve"><value>台词缓存 {0} / {1}</value></data>
+  <data name="EdgeStatus" xml:space="preserve"><value>{0} · {1:+0;-0;0}% · {2}</value></data>
+  <data name="EdgeChecking" xml:space="preserve"><value>正在检查台词缓存…</value></data>
+  <data name="EdgeRetrying" xml:space="preserve"><value>台词缓存 {0} / {1}，连接失败，即将重试…</value></data>
+  <data name="EdgeFailed" xml:space="preserve"><value>Edge TTS 合成失败，请检查网络、系统代理和客户端版本。</value></data>
+  <data name="EdgeTimeout" xml:space="preserve"><value>语音合成超时。</value></data>
+  <data name="Group_Cache" xml:space="preserve"><value>缓存管理</value></data>
+  <data name="CachePageHelp" xml:space="preserve"><value>按当前生效的目录统计。清除只影响磁盘文件，地图和地震列表可继续使用。</value></data>
+  <data name="CacheUsageTotal" xml:space="preserve"><value>已用空间  {0}</value></data>
+  <data name="CacheRefreshing" xml:space="preserve"><value>正在统计…</value></data>
+  <data name="CacheRefresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="CacheClear" xml:space="preserve"><value>清除</value></data>
+  <data name="CacheClearConfirm" xml:space="preserve"><value>确认清除</value></data>
+  <data name="CacheClearName" xml:space="preserve"><value>清除{0}缓存</value></data>
+  <data name="CacheTileName" xml:space="preserve"><value>地图瓦片</value></data>
+  <data name="CacheHistoryName" xml:space="preserve"><value>地震历史</value></data>
+  <data name="CacheEdgeLines" xml:space="preserve"><value>Edge TTS · 固定台词</value></data>
+  <data name="CacheEdgeReports" xml:space="preserve"><value>Edge TTS · 动态播报</value></data>
+  <data name="CacheCustomLines" xml:space="preserve"><value>自定义 TTS · 固定台词</value></data>
+  <data name="CacheCustomReports" xml:space="preserve"><value>自定义 TTS · 动态播报</value></data>
+  <data name="CacheFiles" xml:space="preserve"><value>{0:N0} 个文件</value></data>
+  <data name="CachePartial" xml:space="preserve"><value>部分文件无法统计</value></data>
+  <data name="CacheDeleting" xml:space="preserve"><value>正在清除{0}…</value></data>
+  <data name="CacheSuccess" xml:space="preserve"><value>已清除{0}，释放 {1}。</value></data>
+  <data name="CacheSkipped" xml:space="preserve"><value>有 {0:N0} 项正在使用或无法清除。</value></data>
+  <data name="CacheFailed" xml:space="preserve"><value>缓存操作失败，{0}</value></data>
+  <data name="CacheConfirmLines" xml:space="preserve"><value>将清除该服务所有音色、语速的固定台词，并停止预合成。可在语音播报页重新生成。</value></data>
+  <data name="CacheConfirmOther" xml:space="preserve"><value>清除后，使用相关功能时会再次生成缓存。</value></data>
+  <data name="CacheRootActive" xml:space="preserve"><value>当前目录  {0}</value></data>
+  <data name="CacheChooseLocation" xml:space="preserve"><value>更改位置</value></data>
+  <data name="CacheAtLeast" xml:space="preserve"><value>至少 {0}</value></data>
+  <data name="CacheUsageDetail" xml:space="preserve"><value>{0:N0} 字节</value></data>
+  <data name="CacheMode" xml:space="preserve"><value>磁盘缓存位置</value></data>
+  <data name="CacheHint" xml:space="preserve"><value>地图瓦片、地震历史和合成语音共用。切换后在新目录按需生成，原缓存保留。</value></data>
+  <data name="CacheSystem" xml:space="preserve"><value>系统缓存目录</value></data>
+  <data name="CacheProgram" xml:space="preserve"><value>程序目录下的 Cache</value></data>
+  <data name="CacheCustom" xml:space="preserve"><value>自定义目录</value></data>
+  <data name="CacheFolder" xml:space="preserve"><value>自定义缓存目录</value></data>
+  <data name="CacheFolderHint" xml:space="preserve"><value>选择可写的绝对路径后，将磁盘缓存位置切换为自定义目录。</value></data>
+  <data name="CacheInvalid" xml:space="preserve"><value>请输入完整的文件夹路径。</value></data>
+  <data name="CacheRequired" xml:space="preserve"><value>请先选择自定义缓存目录。</value></data>
+  <data name="BrowsePath" xml:space="preserve"><value>浏览…</value></data>
+  <data name="TtsTransport" xml:space="preserve"><value>自定义接入方式</value></data>
+  <data name="TtsCommand" xml:space="preserve"><value>本地命令行</value></data>
+  <data name="TtsHttp" xml:space="preserve"><value>HTTP 请求</value></data>
+  <data name="TtsVoice" xml:space="preserve"><value>自定义音色 ID</value></data>
+  <data name="TtsUrl" xml:space="preserve"><value>服务地址</value></data>
+  <data name="TtsUrlHint" xml:space="preserve"><value>地址含 {text} 时发送 GET，否则发送 POST。服务须直接返回 WAV 或 MP3。本机地址直连。</value></data>
+  <data name="TtsBody" xml:space="preserve"><value>POST 请求体（JSON）</value></data>
+  <data name="TtsBodyHint" xml:space="preserve"><value>字符串中可用 {text}、{language}、{voice}，数值可用 {rate}（百分比增量）或 {speed}（倍速）。</value></data>
+  <data name="TtsProgram" xml:space="preserve"><value>本地合成程序</value></data>
+  <data name="TtsProgramHint" xml:space="preserve"><value>只选择可信的可执行文件。保存后会自动执行以生成缓存。默认从标准输入读取 UTF-8 台词，向标准输出写音频。</value></data>
+  <data name="TtsArgs" xml:space="preserve"><value>程序参数（JSON 数组）</value></data>
+  <data name="TtsArgsHint" xml:space="preserve"><value>每项是一个参数，示例 ["--text","{text}","--output","{output}"]。使用 {output} 时从临时文件读取音频。请勿通过命令解释器执行台词。</value></data>
+  <data name="TtsInvalidArgs" xml:space="preserve"><value>请输入由字符串组成的 JSON 数组。</value></data>
+  <data name="TtsInvalidBody" xml:space="preserve"><value>请填写有效的 JSON 请求体并包含 {text}。</value></data>
+  <data name="TtsInvalidUrl" xml:space="preserve"><value>服务地址必须是 HTTP 或 HTTPS 地址。</value></data>
+  <data name="TtsInvalidProgram" xml:space="preserve"><value>请选择本地合成程序的完整路径。</value></data>
+  <data name="TtsBadAudio" xml:space="preserve"><value>未收到可播放的 WAV 或 MP3 音频，或音频超过 16 MB。</value></data>
+  <data name="TtsExit" xml:space="preserve"><value>本地合成程序退出，错误码 {0}。</value></data>
+  <data name="TtsCustomHint" xml:space="preserve"><value>使用自定义服务时会向所选程序或地址发送播报文本。设置后自动合成 51 句，支持 WAV 和 MP3。</value></data>
+  <data name="EdgeForbidden" xml:space="preserve"><value>Edge 服务拒绝合成请求（403），请检查网络和系统时间。</value></data>
+  <data name="EdgeNote" xml:space="preserve"><value>选择 Edge TTS 时，程序通过系统代理将播报文本发给微软，包括架空模式的模拟信息。更改语言、音色或语速后自动补齐缓存，未就绪时预警使用本地日语录音。</value></data>
+  <data name="EdgeRetry" xml:space="preserve"><value>重新检查缓存</value></data>
+  <data name="EdgeTone" xml:space="preserve"><value>在线音色</value></data>
 </root>

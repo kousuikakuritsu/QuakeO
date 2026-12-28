@@ -23,6 +23,7 @@ public sealed class AppSettings
     public bool AutoStart { get; private init; }
     public bool MinimizeOnAutoStart { get; private init; }
     internal IReadOnlySet<EarthquakeSound> MutedSounds { get; private init; } = new HashSet<EarthquakeSound>();
+    internal VoiceSettings Voice { get; private init; } = new();
     internal LocationSettings? Location { get; private init; }
     public string GeoJsonDirectory { get; private init; } = "Data";
     public string TileCacheDirectory { get; private init; } = string.Empty;
@@ -107,6 +108,8 @@ public sealed class AppSettings
     public bool KyoshinMonitorEnabled { get; private init; } = true;
     public bool WolfxValidateAlertTime { get; private init; } = true;
     public double WolfxMaxAlertAgeSeconds { get; private init; } = 300;
+
+    internal string CacheRoot { get; private init; } = CacheDirectory;
 
     internal static string CacheDirectory
     {
@@ -228,15 +231,26 @@ public sealed class AppSettings
             : Path.GetFullPath(Path.Combine(geoJsonDirectory, chinaCountiesTopoJson));
         var taiwanRegionsGeoJson = GetString(map, "taiwan_regions_geojson", "taiwan.json");
 
-        var tileCacheDirectory = GetString(map, "tile_cache_directory", string.Empty);
-        if (string.IsNullOrWhiteSpace(tileCacheDirectory))
+        var cache = Section(root, "cache");
+        var cacheRoot = CacheDirectory;
+        var location = GetString(cache, "mode", "system");
+        var custom = GetString(cache, "directory", "").Trim();
+        if (location == "program")
         {
-            tileCacheDirectory = Path.Combine(CacheDirectory, "MapTiles");
+            var program = baseDirectory;
+#if QUAKEO_BUNDLE
+            program = Path.GetDirectoryName(Environment.ProcessPath) ?? baseDirectory;
+#endif
+            cacheRoot = Path.Combine(program, "Cache");
         }
-        else if (!Path.IsPathRooted(tileCacheDirectory))
-        {
-            tileCacheDirectory = Path.GetFullPath(Path.Combine(baseDirectory, tileCacheDirectory));
-        }
+        else if (location == "custom" && Path.IsPathFullyQualified(custom))
+            cacheRoot = Path.GetFullPath(custom);
+
+        // Preserve the legacy per-map override until a global location is selected.
+        var legacy = GetString(map, "tile_cache_directory", "");
+        var tileCacheDirectory = !cache.ContainsKey("mode") && !string.IsNullOrWhiteSpace(legacy)
+            ? Path.GetFullPath(legacy, baseDirectory)
+            : Path.Combine(cacheRoot, "MapTiles");
 
         return new AppSettings
         {
@@ -248,6 +262,8 @@ public sealed class AppSettings
             MinimizeOnAutoStart = GetBool(app, "minimize_on_auto_start", false),
             MutedSounds = Enum.GetValues<EarthquakeSound>().Where(sound =>
                 !GetBool(sounds, Path.GetFileNameWithoutExtension(EarthquakeAudioService.GetFileName(sound)), true)).ToHashSet(),
+            CacheRoot = cacheRoot,
+            Voice = VoiceSettings.Read(Section(root, "voice"), cacheRoot),
             Location = LocationSettings.Parse(Section(root, "location")),
             GeoJsonDirectory = geoJsonDirectory,
             TileCacheDirectory = tileCacheDirectory,
@@ -535,6 +551,83 @@ public sealed class AppSettings
         tsunami_alert = true
         tsunami_clear = true
 
+        [cache]
+        # system, program (Cache next to the app) or custom (absolute directory). Restart to apply.
+        mode = "system"
+        directory = ""
+
+        [voice]
+        # off, fixed, edge or custom. Each line number matches Voices/QuakeO.txt, starting at 00.
+        mode = "off"
+        tone = "teto"
+        edge_language = "ja"
+        edge_ja = "Nanami"
+        edge_zh = "Xiaoxiao"
+        edge_en = "Jenny"
+        edge_rate = 0
+        # Custom TTS uses the same language and rate. Return WAV or MP3.
+        custom_transport = "http"
+        custom_voice = "default"
+        custom_url = "http://127.0.0.1:5000/tts"
+        # GET if the URL contains {text}, otherwise POST JSON.
+        custom_body = '{"text":"{text}","language":"{language}","voice":"{voice}","rate":{rate}}'
+        # Absolute executable path and JSON array of arguments. Defaults to UTF-8 stdin and audio on stdout.
+        custom_program = ""
+        custom_args = "[]"
+        announce_source = true
+        announce_areas = true
+        line_00 = true
+        line_01 = true
+        line_02 = true
+        line_03 = true
+        line_04 = true
+        line_05 = true
+        line_06 = true
+        line_07 = true
+        line_08 = true
+        line_09 = true
+        line_10 = true
+        line_11 = true
+        line_12 = true
+        line_13 = true
+        line_14 = true
+        line_15 = true
+        line_16 = true
+        line_17 = true
+        line_18 = true
+        line_19 = true
+        line_20 = true
+        line_21 = true
+        line_22 = true
+        line_23 = true
+        line_24 = true
+        line_25 = true
+        line_26 = true
+        line_27 = true
+        line_28 = true
+        line_29 = true
+        line_30 = true
+        line_31 = true
+        line_32 = true
+        line_33 = true
+        line_34 = true
+        line_35 = true
+        line_36 = true
+        line_37 = true
+        line_38 = true
+        line_39 = true
+        line_40 = true
+        line_41 = true
+        line_42 = true
+        line_43 = true
+        line_44 = true
+        line_45 = true
+        line_46 = true
+        line_47 = true
+        line_48 = true
+        line_49 = true
+        line_50 = true
+
         [display]
         debug = false
         show_fps = false
@@ -576,7 +669,6 @@ public sealed class AppSettings
 
         [map]
         geojson_directory = "Data"
-        tile_cache_directory = ""
         intensity_regions_geojson = "jp_eqinfo_0.01_simplified.geojson"
         # Pre-aligned to china_provinces.geojson by Calibration/align_counties.py.
         china_counties_topojson = "xian_quanguo.aligned.json"

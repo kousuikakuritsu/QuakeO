@@ -55,11 +55,23 @@ public partial class MainWindow
     {
         var dialog = new SettingsWindow { Icon = Icon };
         dialog.AboutRequested += OpenAbout;
+        dialog.VoicePreviewRequested += line => _voice.Preview(line,
+            message => Dispatcher.UIThread.Post(() => dialog.ShowError(message)));
+        void ShowStatus(string _) => Dispatcher.UIThread.Post(() => dialog.ShowEdgeStatus(_voice.Status, _voice.Ready));
+        dialog.EdgeRetryRequested += _voice.RestartCache;
+        _voice.StatusChanged += ShowStatus;
+        dialog.ShowEdgeStatus(_voice.Status, _voice.Ready);
+        dialog.Closed += (_, _) =>
+        {
+            _voice.StatusChanged -= ShowStatus;
+            _voice.StopPreview();
+        };
         dialog.LocationPickRequested += () => BeginMapPick(dialog);
         dialog.Closed += (_, _) => CancelMapPick(dialog);
         try
         {
             var store = new SettingsStore(_settings, setAutoStart);
+            dialog.ConfigureCaches(new DiskCaches(_settings, _voice));
             dialog.Configure(store, ApplySettings, RestartApplication);
             if (StartupError is not null)
                 dialog.ShowError(StartupError);
@@ -119,6 +131,8 @@ public partial class MainWindow
         if (field.Id == "app.auto_start")
             StartupError = null;
         _audio.Muted = settings.MutedSounds;
+        if (old.Voice != settings.Voice)
+            _voice.Configure(settings.Voice);
         _map.ApplySettings(settings, field);
         if (old.SimulationShowMainlandStations != settings.SimulationShowMainlandStations)
             _virtual?.SetMainlandStationsVisible(settings.SimulationShowMainlandStations);

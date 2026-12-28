@@ -87,9 +87,8 @@
       <views:ShindoTicker x:Name="Ticker" />
     </Viewbox>
     <Border x:Name="FictionalBadge" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-            Background="#EB16212C" CornerRadius="6" Margin="0,0,0,8" Padding="10,3"
-            ToolTip.Tip="{x:Static loc:Strings.FictionalOffline}">
-      <TextBlock x:Name="FictionalLabel" Text="{x:Static loc:Strings.FictionalIndicator}" FontSize="15" Foreground="#FFD166" FontWeight="Bold" />
+            Background="#EB16212C" CornerRadius="6" Margin="0,0,0,8" Padding="10,3">
+      <TextBlock x:Name="FictionalLabel" FontSize="15" Foreground="#FFD166" FontWeight="Bold" />
     </Border>
     <Border x:Name="SettingsHint" IsVisible="False" VerticalAlignment="Bottom" HorizontalAlignment="Center"
             Margin="0,0,0,32" IsHitTestVisible="False" Background="#F0122635" BorderBrush="#74DDE4"

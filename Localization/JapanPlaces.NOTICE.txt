@@ -1,0 +1,3 @@
+Japanese and English epicenter names are based on the bilingual data compiled by iku55
+https://gist.github.com/iku55/33af1a8cad2551a893cc383b05f54f00
+QuakeO normalizes punctuation and supplements the names with readings and aliases for the local seismic area map.
