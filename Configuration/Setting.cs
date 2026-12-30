@@ -18,8 +18,8 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
     internal bool IsColor => Section == "colors" && Default is string;
     internal bool IsPalette => Section == "colors" && !Restart && Key is not ("p_wave" or "s_wave" or "s_wave_warning");
     internal bool IsCoordinate => Section == "location" && Key is "latitude" or "longitude";
-    internal bool IsTickerShindo => Id == "nhk_ticker.minimum_shindo";
-    internal bool IsShindo => IsTickerShindo || Section == "location" && Key.EndsWith("_shindo", StringComparison.Ordinal);
+    internal bool IsMinimumShindo => Id is "nhk_ticker.minimum_shindo" or "voice.jma_minimum_shindo";
+    internal bool IsShindo => IsMinimumShindo || Section == "location" && Key.EndsWith("_shindo", StringComparison.Ordinal);
     internal static string[] ShindoChoices => Shindo.Labels;
 
     internal object? Read(TomlTable root)
@@ -29,6 +29,13 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
         if (root.TryGetValue(Section, out var group) && group is TomlTable table &&
             table.TryGetValue(Key, out var value))
             return value;
+        if (group is TomlTable legacy)
+        {
+            if (Id is "nhk_ticker.jma_enabled" or "nhk_ticker.cenc_enabled" && legacy.TryGetValue("enabled", out var ticker))
+                return ticker;
+            if (Id is "voice.announce_jma_areas" or "voice.announce_cenc_areas" && legacy.TryGetValue("announce_areas", out var speech))
+                return speech;
+        }
         if (Id == "location.enabled")
             return true; // Legacy files only required coordinates.
         return ReferenceEquals(root, Defaults) ? null : Default;
@@ -39,7 +46,7 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
         var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
         if (IsColor && Color.TryParse(text, out var color))
             return Hex(color);
-        if (IsTickerShindo)
+        if (IsMinimumShindo)
             return ShindoChoices[NhkTickerSettings.ReadMinimumBand(value)];
         if (IsShindo)
             return ShindoChoices[Shindo.ConfiguredBand(value) ?? (Key == "felt_shindo" ? 1 : 4)];
@@ -51,8 +58,8 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
         var text = input.Trim();
         if (IsCoordinate && text.Length == 0)
             return null;
-        if (IsTickerShindo && Shindo.ConfiguredBand(text) is not > 0)
-            throw new FormatException(Strings.Setting_nhk_ticker_minimum_shindoHint);
+        if (IsMinimumShindo && Shindo.ConfiguredBand(text) is not > 0)
+            throw new FormatException(Hint);
         if (IsShindo)
             return text.Length == 1 ? long.Parse(text, CultureInfo.InvariantCulture) : text;
         if (Default is bool)
@@ -120,11 +127,15 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("app.fullscreen", Strings.Setting_app_fullscreen),
             new("app.auto_start", Strings.Setting_app_auto_start, Strings.Setting_app_auto_startHint),
             new("app.minimize_on_auto_start", Strings.Setting_app_minimize_on_auto_start, Strings.Setting_app_minimize_on_auto_startHint),
+            new("app.auto_download_updates", Strings.AutoDownloadUpdates, Strings.AutoDownloadUpdatesHint),
+            new("app.install_updates_on_exit", Strings.InstallUpdatesOnExit, Strings.InstallUpdatesOnExitHint),
             new("display.show_fps", Strings.Setting_display_show_fps, Strings.Setting_display_show_fpsHint),
-            new("nhk_ticker.enabled", Strings.Setting_nhk_ticker_enabled),
+            new("nhk_ticker.jma_enabled", Strings.Setting_nhk_ticker_enabled),
+            new("nhk_ticker.cenc_enabled", Strings.CencTickerEnabled),
             new("nhk_ticker.play_count", Strings.Setting_nhk_ticker_play_count, Strings.Setting_nhk_ticker_play_countHint, 1),
             new("nhk_ticker.page_seconds", Strings.Setting_nhk_ticker_page_seconds, Strings.Setting_nhk_ticker_page_secondsHint, 1, 300),
             new("nhk_ticker.minimum_shindo", Strings.Setting_nhk_ticker_minimum_shindo, Strings.Setting_nhk_ticker_minimum_shindoHint),
+            new("nhk_ticker.minimum_intensity", Strings.CencThreshold, Strings.CencThresholdHint, 1, 12),
             new("display.history_latest_scale", Strings.Setting_display_history_latest_scale, Strings.Setting_display_history_latest_scaleHint, 0.5, 3),
             new("display.show_jma_source", Strings.Setting_display_show_jma_source),
             new("display.show_cenc_source", Strings.Setting_display_show_cenc_source),
@@ -243,8 +254,14 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("voice.edge_zh", Strings.EdgeTone + " · " + Strings.EdgeChinese),
             new("voice.edge_en", Strings.EdgeTone + " · " + Strings.EdgeEnglish),
             new("voice.edge_rate", Strings.EdgeRate, Strings.EdgeRateHint, -50, 100),
+            new("voice.tts_parallelism", Strings.TtsParallelism, Strings.TtsParallelismHint, 1, EdgeVoice.MaxParallelism),
             new("voice.announce_source", Strings.EdgeSource, Strings.EdgeSourceHint),
-            new("voice.announce_areas", Strings.EdgeAreas, Strings.EdgeAreasHint),
+            new("voice.announce_jma_areas", Strings.EdgeAreas),
+            new("voice.jma_minimum_shindo", Strings.JmaSpeechMinimum, Strings.JmaSpeechMinimumHint),
+            new("voice.announce_cenc_areas", Strings.CencSpeech, Strings.CencSpeechHint),
+            new("voice.announce_tsunami_warnings", Strings.SpeakTsunamiWarnings, Strings.SpeakTsunamiWarningsHint),
+            new("voice.disaster_reminder", Strings.DisasterReminder, Strings.DisasterReminderHint),
+            new("voice.announce_tsunami_observations", Strings.SpeakTsunamiObservations, Strings.SpeakTsunamiObservationsHint),
             .. VoiceSettings.Lines()
         ]),
         (Strings.Group_Cache, []),
@@ -259,6 +276,7 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("wolfx.max_alert_age_seconds", Strings.Setting_wolfx_max_alert_age_seconds, Strings.Setting_wolfx_max_alert_age_secondsHint, 1, 86400),
             new("alerts.jma_final_report_timeout_seconds", Strings.Setting_alerts_jma_final_report_timeout_seconds, Strings.Setting_alerts_jma_final_report_timeout_secondsHint, 1, 300),
             new("alerts.event_destruction_countdown_seconds", Strings.Setting_alerts_event_destruction_countdown_seconds, Strings.Setting_alerts_event_destruction_countdown_secondsHint, 0, 3600),
+            new("voice.japanese_kana", Strings.JapaneseKana, Strings.JapaneseKanaHint),
             new("intensity.site_amplification", Strings.Setting_intensity_site_amplification, Strings.Setting_intensity_site_amplificationHint, 0.1, 10),
             new("intensity.finite_source_distance_factor", Strings.Setting_intensity_finite_source_distance_factor, Strings.Setting_intensity_finite_source_distance_factorHint, 0, 1),
             new("intensity.china_intensity_bias", Strings.Setting_intensity_china_intensity_bias, Strings.Setting_intensity_china_intensity_biasHint, -4, 4),

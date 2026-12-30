@@ -55,6 +55,16 @@ public partial class MainWindow
     {
         var dialog = new SettingsWindow { Icon = Icon };
         dialog.AboutRequested += OpenAbout;
+        dialog.UpdatesCleared += () =>
+        {
+            if (_packageFile is not null && !File.Exists(_packageFile))
+            {
+                _packageFile = null;
+                _previousInstallFailed = false;
+                _updateMessage = null;
+                RefreshReleaseStatus();
+            }
+        };
         dialog.VoicePreviewRequested += line => _voice.Preview(line,
             message => Dispatcher.UIThread.Post(() => dialog.ShowError(message)));
         void ShowStatus(string _) => Dispatcher.UIThread.Post(() => dialog.ShowEdgeStatus(_voice.Status, _voice.Ready));
@@ -100,9 +110,15 @@ public partial class MainWindow
         return start;
     }
 
-    private void RestartApplication()
+    private void StartNewInstance()
     {
         using var next = Process.Start(RestartCommand()) ?? throw new InvalidOperationException(Strings.RestartFailed);
+        _restarting = true;
+    }
+
+    private void RestartApplication()
+    {
+        StartNewInstance();
         ExitApplication();
     }
 
@@ -128,17 +144,23 @@ public partial class MainWindow
             return;
         var old = _settings;
         _settings = settings;
+        if (old.AutoDownloadUpdates != settings.AutoDownloadUpdates)
+            ConfigureUpdateChecks();
+        if (old.InstallUpdatesOnExit != settings.InstallUpdatesOnExit)
+            RefreshReleaseStatus();
         if (field.Id == "app.auto_start")
             StartupError = null;
         _audio.Muted = settings.MutedSounds;
-        if (old.Voice != settings.Voice)
-            _voice.Configure(settings.Voice);
+        var siteChanged = old.Location?.Latitude != settings.Location?.Latitude ||
+                          old.Location?.Longitude != settings.Location?.Longitude;
+        if (old.Voice != settings.Voice || siteChanged)
+            _voice.Configure(settings.Voice, siteChanged);
         _map.ApplySettings(settings, field);
         if (old.SimulationShowMainlandStations != settings.SimulationShowMainlandStations)
             _virtual?.SetMainlandStationsVisible(settings.SimulationShowMainlandStations);
-        if (old.NhkTicker != settings.NhkTicker)
+        if (old.NhkTicker != settings.NhkTicker || field.IsPalette)
         {
-            Ticker.ApplySettings(settings.NhkTicker);
+            Ticker.ApplySettings(settings.NhkTicker, settings);
             ArrangeTicker();
         }
         if (old.PreferAffectedLand != settings.PreferAffectedLand ||

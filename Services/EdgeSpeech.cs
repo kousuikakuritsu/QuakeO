@@ -9,65 +9,106 @@ namespace QuakeO.Services;
 internal sealed class EdgeSpeech(EdgeVoice profile)
 {
     private readonly string _root = Path.Combine(profile.CacheRoot, profile.Custom is null ? "EdgeSpeech" : "CustomSpeech");
-    private readonly SemaphoreSlim _custom = new(1);
+    private readonly SemaphoreSlim _slots = new(profile.Parallelism);
+    private readonly Dictionary<string, TaskCompletionSource> _writers = [];
 
-    internal string CachePath(string text, bool dynamic)
+    private readonly EdgeVoice _fast = profile with { Rate = profile.Rate + 20 };
+
+    internal string CachePath(string text, bool dynamic, bool fast = false)
     {
-        var key = Encoding.UTF8.GetBytes($"v1\n{profile.Language}\n{profile.VoiceId}\n{profile.Rate}\n{text}");
-        if (profile.Custom is { } service)
-            key = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { profile.Language, profile.Name, profile.Rate, text, service });
+        var voice = fast ? _fast : profile;
+        var key = Encoding.UTF8.GetBytes($"v1\n{voice.Language}\n{voice.VoiceId}\n{voice.Rate}\n{text}");
+        if (voice.Custom is { } service)
+            key = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { voice.Language, voice.Name, voice.Rate, text, service });
         return Path.Combine(_root, dynamic ? "reports" : "lines", Convert.ToHexString(SHA256.HashData(key)) + ".wav");
     }
 
-    internal string Cached(int line) => CachePath(EdgeVoice.Line(profile.Language, line), false);
+    internal string Cached(int line) => CachePath(profile.SpeechLine(line), false);
 
     internal async Task PrepareAsync(Action<string> status, CancellationToken token, Action<int>? progress = null)
     {
         await Task.Delay(900, token);
         var missing = Enumerable.Range(0, VoiceSettings.Count).Where(i => !File.Exists(Cached(i))).ToList();
         var ready = VoiceSettings.Count - missing.Count;
-        using var session = profile.Custom is null ? new EdgeSocket() : null;
-        void Update()
+        // Each worker owns a connection. A WebSocket carries only one synthesis turn at a time.
+        var work = new Queue<int>(missing.OrderBy(i => i is >= 14 and <= 16 ? 0 : i is >= 27 and <= 38 ? 1 : 2));
+        void Update(bool completed = false)
         {
-            progress?.Invoke(ready);
-            status(string.Format(Strings.EdgeProgress, ready, VoiceSettings.Count));
+            lock (work)
+            {
+                if (completed)
+                    ready++;
+                progress?.Invoke(ready);
+                status(string.Format(Strings.EdgeProgress, ready, VoiceSettings.Count));
+            }
         }
         Update();
+        await Task.WhenAll(Enumerable.Range(0, Math.Min(work.Count, profile.Parallelism))
+            .Select(_ => Task.Run(WorkerAsync, token)));
 
-        // Prepare the alert, local warning and short countdown before longer bulletins.
-        foreach (var i in missing.OrderBy(i => i is >= 14 and <= 16 ? 0 : i is >= 27 and <= 38 ? 1 : 2))
+        async Task WorkerAsync()
         {
-            token.ThrowIfCancellationRequested();
-            var text = EdgeVoice.Line(profile.Language, i);
-            for (var attempt = 0; ; attempt++)
+            using var session = profile.Custom is null ? new EdgeSocket() : null;
+            while (true)
             {
-                try
+                token.ThrowIfCancellationRequested();
+                int i;
+                lock (work)
+                    if (!work.TryDequeue(out i))
+                        return;
+                var text = profile.SpeechLine(i);
+                for (var attempt = 0; ; attempt++)
                 {
-                    await EnsureAsync(text, false, token, session);
-                    break;
+                    try
+                    {
+                        await EnsureAsync(text, false, token, session);
+                        break;
+                    }
+                    catch (Exception ex) when (attempt < 2 && ex is HttpRequestException or TimeoutException)
+                    {
+                        lock (work)
+                            status(string.Format(Strings.EdgeRetrying, ready, VoiceSettings.Count));
+                        await Task.Delay(TimeSpan.FromSeconds(2 << attempt), token);
+                    }
                 }
-                catch (Exception ex) when (attempt < 2 && ex is HttpRequestException or TimeoutException)
-                {
-                    status(string.Format(Strings.EdgeRetrying, ready, VoiceSettings.Count));
-                    await Task.Delay(TimeSpan.FromSeconds(2 << attempt), token);
-                }
+                Update(completed: true);
             }
-            ready++;
-            Update();
         }
     }
 
-    internal async Task<string> EnsureAsync(string text, bool dynamic, CancellationToken token, EdgeSocket? session = null)
+    internal async Task<string> EnsureAsync(string text, bool dynamic, CancellationToken token, EdgeSocket? session = null, bool fast = false)
     {
-        var path = CachePath(text, dynamic);
+        var voice = fast ? _fast : profile;
+        var path = CachePath(text, dynamic, fast);
         if (File.Exists(path))
             return path;
         if (string.IsNullOrWhiteSpace(text))
             throw new InvalidDataException(Strings.EdgeFailed);
-        if (profile.Custom is not null)
-            await _custom.WaitAsync(token);
+        // Share a cache miss with previews and concurrent reports. A cancelled writer
+        // wakes other consumers so one of them can retry with its own token.
+        TaskCompletionSource writer;
+        while (true)
+        {
+            Task pending;
+            lock (_writers)
+            {
+                if (!_writers.TryGetValue(path, out var existing))
+                {
+                    writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _writers.Add(path, writer);
+                    break;
+                }
+                pending = existing.Task;
+            }
+            await pending.WaitAsync(token);
+            if (File.Exists(path))
+                return path;
+        }
+        var acquired = false;
         try
         {
+            await _slots.WaitAsync(token);
+            acquired = true;
             if (File.Exists(path))
                 return path;
             token.ThrowIfCancellationRequested();
@@ -79,8 +120,8 @@ internal sealed class EdgeSpeech(EdgeVoice profile)
                 timeout.CancelAfter(TimeSpan.FromSeconds(20));
                 using var single = session is null && profile.Custom is null ? new EdgeSocket() : null;
                 using var audio = profile.Custom is null
-                    ? await (session ?? single!).SynthesizeAsync(profile, text, timeout.Token)
-                    : await CustomSpeech.GenerateAsync(profile, text, temp, timeout.Token);
+                    ? await (session ?? single!).SynthesizeAsync(voice, text, timeout.Token)
+                    : await CustomSpeech.GenerateAsync(voice, text, temp, timeout.Token);
                 token.ThrowIfCancellationRequested();
                 Decode(audio, temp + ".wav");
                 token.ThrowIfCancellationRequested();
@@ -106,8 +147,11 @@ internal sealed class EdgeSpeech(EdgeVoice profile)
         }
         finally
         {
-            if (profile.Custom is not null)
-                _custom.Release();
+            if (acquired)
+                _slots.Release();
+            lock (_writers)
+                _writers.Remove(path);
+            writer.SetResult();
         }
     }
 

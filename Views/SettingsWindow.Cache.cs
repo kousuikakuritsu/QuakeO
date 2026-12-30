@@ -17,6 +17,7 @@ public partial class SettingsWindow
     private DiskCaches _caches = null!;
     private CancellationTokenSource? _scan;
     private bool _clearing;
+    internal event Action? UpdatesCleared;
 
     internal void ConfigureCaches(DiskCaches caches)
     {
@@ -36,6 +37,7 @@ public partial class SettingsWindow
         AddCache(CacheKind.EdgeReports, Strings.CacheEdgeReports);
         AddCache(CacheKind.CustomLines, Strings.CacheCustomLines);
         AddCache(CacheKind.CustomReports, Strings.CacheCustomReports);
+        AddCache(CacheKind.Updates, Strings.CacheUpdates);
     }
 
     private void AddCache(CacheKind kind, string title)
@@ -53,7 +55,9 @@ public partial class SettingsWindow
         cancel.Click += (_, _) => ConfirmCache(null);
         var actions = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center,
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
             Children = { clear, confirm, cancel }
         };
         var label = new StackPanel
@@ -65,13 +69,17 @@ public partial class SettingsWindow
         Grid.SetColumn(actions, 2);
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 16,
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+            ColumnSpacing = 16,
             Children = { label, size, actions }
         };
         ToolTip.SetTip(label, _caches.Folder(kind));
         CacheRows.Children.Add(new Border
         {
-            Background = Surface, CornerRadius = new CornerRadius(8), Padding = new Thickness(15, 9), Child = grid
+            Background = Surface,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(15, 9),
+            Child = grid
         });
     }
 
@@ -100,8 +108,13 @@ public partial class SettingsWindow
             row.Clear.IsVisible = row != selected;
             row.Cancel.IsVisible = row.Confirm.IsVisible = row == selected;
         }
-        CacheNotice(selected is null ? null : selected.Kind is CacheKind.EdgeLines or CacheKind.CustomLines
-            ? Strings.CacheConfirmLines : Strings.CacheConfirmOther, Amber);
+        CacheNotice(selected?.Kind switch
+        {
+            null => null,
+            CacheKind.EdgeLines or CacheKind.CustomLines => Strings.CacheConfirmLines,
+            CacheKind.Updates => Strings.CacheConfirmUpdates,
+            _ => Strings.CacheConfirmOther
+        }, Amber);
     }
 
     private static string DisplayBytes(long bytes)
@@ -173,6 +186,8 @@ public partial class SettingsWindow
         try
         {
             var cleared = await _caches.ClearAsync(row.Kind);
+            if (row.Kind == CacheKind.Updates && cleared.Files > 0)
+                UpdatesCleared?.Invoke();
             var message = string.Format(Strings.CacheSuccess, row.Title, DisplayBytes(cleared.Bytes));
             if (cleared.Skipped > 0)
                 message += string.Format(Strings.CacheSkipped, cleared.Skipped);

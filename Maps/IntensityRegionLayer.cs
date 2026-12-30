@@ -655,7 +655,8 @@ public sealed partial class IntensityRegionLayer
 
         if (_scale == IntensityRegionScale.ChinaMacroseismic)
         {
-            return EstimateChinaIntensity(logPgv, source.China, epicentralDistanceKm, atPoint);
+            return EstimateChinaIntensity(logPgv, source.China, epicentralDistanceKm, atPoint,
+                _settings.ChinaIntensityBias, atPoint ? 1 : _settings.ChinaMinimumIntensity);
         }
 
         var baseline = IntensityCalibration.Shindo(logPgv, source.Japan.Weight);
@@ -681,17 +682,13 @@ public sealed partial class IntensityRegionLayer
         };
     }
 
-    private int EstimateChinaIntensity(double logPgv, in IntensityCalibration.ChinaSource source, double epicentralKm,
-        bool atPoint)
+    private static int EstimateChinaIntensity(double logPgv, in IntensityCalibration.ChinaSource source,
+        double epicentralKm, bool atPoint, double bias, int minimumIntensity)
     {
         // A calibrated PGV proxy, not a measured PGA/PGV intensity.
-        var minimumIntensity = atPoint ? 1 : _settings.ChinaMinimumIntensity;
-        var adjustedIntensity = IntensityCalibration.China(logPgv, _settings.ChinaIntensityBias, source, epicentralKm,
-            atPoint);
-        if (adjustedIntensity < minimumIntensity - 0.5)
-        {
+        var adjustedIntensity = IntensityCalibration.China(logPgv, bias, source, epicentralKm, atPoint);
+        if (!double.IsFinite(adjustedIntensity) || adjustedIntensity < minimumIntensity - 0.5)
             return 0;
-        }
 
         return (int)Math.Clamp(Math.Floor(adjustedIntensity + 0.5), minimumIntensity, 12);
     }
@@ -707,12 +704,37 @@ public sealed partial class IntensityRegionLayer
 
     internal double[] GetEpicenterDistances(Earthquake earthquake) => GetDistances(earthquake).Nearest;
 
-    private EpicenterDistances GetDistances(Earthquake earthquake)
+    // The bulletin is for one source, even when the map combines several alerts or shows
+    // virtual observations. Snapshot calibration on the UI thread and share only immutable distances.
+    internal Task<Dictionary<string, byte>> PredictCountiesAsync(Earthquake earthquake, CancellationToken token)
+    {
+        if (_scale != IntensityRegionScale.ChinaMacroseismic || !IsEstimable(earthquake))
+            return Task.FromResult(new Dictionary<string, byte>());
+        var source = PrepareAttenuation(earthquake);
+        var bias = _settings.ChinaIntensityBias;
+        return Task.Run(() =>
+        {
+            var distances = GetDistances(earthquake, token).Nearest;
+            var bands = new Dictionary<string, byte>();
+            for (int i = 0; i < distances.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var km = distances[i];
+                var band = EstimateChinaIntensity(source.LogPgv(km), source.China, km, false, bias, 1);
+                if (band > 0)
+                    bands[_regions[i].Code] = (byte)band;
+            }
+            return bands;
+        }, token);
+    }
+
+    private EpicenterDistances GetDistances(Earthquake earthquake, CancellationToken token = default)
     {
         var key = new EpicenterKey(earthquake.Latitude, earthquake.Longitude);
-        if (_distanceCache.TryGetValue(key, out var cachedDistances))
+        lock (_distanceCache)
         {
-            return cachedDistances;
+            if (_distanceCache.TryGetValue(key, out var cachedDistances))
+                return cachedDistances;
         }
 
         var epicenterLatitude = earthquake.Latitude * Math.PI / 180;
@@ -721,6 +743,7 @@ public sealed partial class IntensityRegionLayer
         var distances = new double[_regions.Length];
         void Measure(int index)
         {
+            token.ThrowIfCancellationRequested();
             distances[index] = GetDistanceToRegionKm(
                 earthquake.Latitude,
                 epicenterX,
@@ -733,6 +756,7 @@ public sealed partial class IntensityRegionLayer
             // Workers only read projected coordinates. Publish the array after all ranges finish.
             Parallel.For(0, distances.Length, new ParallelOptions
             {
+                CancellationToken = token,
                 MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount)
             }, Measure);
         }
@@ -744,12 +768,17 @@ public sealed partial class IntensityRegionLayer
             }
         }
 
-        if (_distanceCache.Count == MaximumCachedEpicenters)
-            _distanceCache.Remove(_distanceOrder.Dequeue());
-        _distanceOrder.Enqueue(key);
-        var result = new EpicenterDistances(key, distances);
-        _distanceCache.Add(key, result);
-        return result;
+        lock (_distanceCache)
+        {
+            if (_distanceCache.TryGetValue(key, out var existing))
+                return existing;
+            if (_distanceCache.Count == MaximumCachedEpicenters)
+                _distanceCache.Remove(_distanceOrder.Dequeue());
+            _distanceOrder.Enqueue(key);
+            var result = new EpicenterDistances(key, distances);
+            _distanceCache.Add(key, result);
+            return result;
+        }
     }
 
     private sealed class EpicenterDistances(EpicenterKey key, double[] nearest)

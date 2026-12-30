@@ -2,7 +2,7 @@ using QuakeO.Configuration;
 
 namespace QuakeO.Services;
 
-internal enum CacheKind { Tiles, History, EdgeLines, EdgeReports, CustomLines, CustomReports }
+internal enum CacheKind { Tiles, History, EdgeLines, EdgeReports, CustomLines, CustomReports, Updates }
 
 internal readonly record struct CacheSize(long Bytes, long Files, long Skipped);
 
@@ -14,6 +14,7 @@ internal sealed class DiskCaches(AppSettings settings, VoicePlayer voice)
     {
         CacheKind.Tiles => settings.TileCacheDirectory,
         CacheKind.History => Path.Combine(Root, "History"),
+        CacheKind.Updates => UpdatePackage.Folder(Root),
         CacheKind.EdgeLines => Path.Combine(Root, "EdgeSpeech", "lines"),
         CacheKind.EdgeReports => Path.Combine(Root, "EdgeSpeech", "reports"),
         CacheKind.CustomLines => Path.Combine(Root, "CustomSpeech", "lines"),
@@ -46,7 +47,7 @@ internal sealed class DiskCaches(AppSettings settings, VoicePlayer voice)
     {
         long bytes = 0, files = 0, skipped = 0;
         var folder = new DirectoryInfo(Folder(kind));
-        bool speech = kind is not (CacheKind.Tiles or CacheKind.History);
+        bool speech = kind is not (CacheKind.Tiles or CacheKind.History or CacheKind.Updates);
         try
         {
             bool underRoot = kind != CacheKind.Tiles || settings.TileCacheDirectory == Path.Combine(Root, "MapTiles");
@@ -103,6 +104,7 @@ internal sealed class DiskCaches(AppSettings settings, VoicePlayer voice)
         CacheKind.Tiles => name.EndsWith(".png", StringComparison.Ordinal) && Number(name.AsSpan(0, name.Length - 4)),
         CacheKind.History => name.Length > 64 && Hex(name.AsSpan(0, 64), 64) &&
             name.AsSpan(64) is "-cenc.json" or "-jma.json",
+        CacheKind.Updates => UpdatePackage.IsCacheFile(name),
         _ => name.Length == 68 && name.EndsWith(".wav", StringComparison.Ordinal) && Hex(name.AsSpan(0, 64), 64)
     };
 

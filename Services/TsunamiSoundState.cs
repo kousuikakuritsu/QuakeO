@@ -4,9 +4,16 @@ namespace QuakeO.Services;
 
 internal sealed class TsunamiSoundState
 {
+    // Accessed under VoicePlayer's queue lock. A new event gets a fresh history.
+    internal Dictionary<TsunamiSpeech.ObservationKey, decimal> SpokenPeaks { get; set; } = [];
+
+    internal Dictionary<string, TsunamiArea> SpokenForecasts { get; } = [];
+    internal DateTimeOffset ForecastScriptTime { get; set; }
+
     private TsunamiReport? _lastActive;
 
     private TsunamiReport? _lastForecast;
+    internal TsunamiReport? Previous => _lastActive ?? _lastForecast;
 
     public EarthquakeSound? Accept(TsunamiReport report, DateTimeOffset now)
         => Accept(report, now, out _);

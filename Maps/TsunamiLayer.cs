@@ -19,6 +19,7 @@ internal sealed class TsunamiLayer : IDisposable
     private readonly Dictionary<TsunamiLevel, Pen> _pens = Enum.GetValues<TsunamiLevel>()
         .ToDictionary(level => level, level => new Pen(BrushFor(level), 1,
             lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round));
+    private TsunamiArea[] _lastAreas = [];
     private (Coast Coast, TsunamiLevel Level)[] _active = [];
     private RenderTargetBitmap? _image;
     private Rect _coverage;
@@ -35,6 +36,49 @@ internal sealed class TsunamiLayer : IDisposable
         _ => "#49D6FF"
     }));
 
+    private readonly List<(string Code, IReadOnlyList<(double Longitude, double Latitude)> Line)> _lines = [];
+    private (double Latitude, double Longitude, LocalSite? Site, string? Code)? _nearest;
+
+    // Match against every coast, never just the ones currently under warning.
+    internal string? NearestCode(double latitude, double longitude, LocalSite? site = null)
+    {
+        if (_nearest is { } last && last.Latitude == latitude && last.Longitude == longitude && last.Site == site)
+            return last.Code;
+        var scale = Math.Cos(latitude * Math.PI / 180);
+        var best = double.PositiveInfinity;
+        string? nearest = null;
+        foreach (var (code, line) in _lines)
+        {
+            if (line.Count < 2)
+                continue;
+            var touches = site == null || site.MatchesCoast(line[0].Latitude, line[0].Longitude);
+            for (var i = 1; i < line.Count; i++)
+            {
+                var a = line[i - 1];
+                var b = line[i];
+                var previousTouches = touches;
+                touches = site == null || site.MatchesCoast(b.Latitude, b.Longitude);
+                if (!previousTouches && !touches)
+                    continue;
+                var x = (a.Longitude - longitude) * scale;
+                var y = a.Latitude - latitude;
+                var dx = (b.Longitude - a.Longitude) * scale;
+                var dy = b.Latitude - a.Latitude;
+                var length2 = dx * dx + dy * dy;
+                var t = length2 == 0 ? 0 : Math.Clamp(-(x * dx + y * dy) / length2, 0, 1);
+                x += t * dx;
+                y += t * dy;
+                var d = x * x + y * y;
+                if (d >= best)
+                    continue;
+                best = d;
+                nearest = code;
+            }
+        }
+        _nearest = (latitude, longitude, site, nearest);
+        return nearest;
+    }
+
     public TsunamiLayer(string path)
     {
         foreach (var (code, lines) in GeoJsonLoader.LoadTsunamiLines(path, Names))
@@ -44,6 +88,7 @@ internal sealed class TsunamiLayer : IDisposable
             using var writer = geometry.Open();
             foreach (var line in lines)
             {
+                _lines.Add((code, line));
                 var section = default(Rect);
                 for (var i = 0; i < line.Count; i++)
                 {
@@ -72,13 +117,21 @@ internal sealed class TsunamiLayer : IDisposable
         }
     }
 
-    public int SetAreas(TsunamiArea[] areas)
+    public int SetAreas(TsunamiArea[] areas) => SetAreas(areas, out _);
+
+    internal int SetAreas(TsunamiArea[] areas, out bool changed)
     {
+        changed = false;
+        if (TsunamiOrder.SameLevels(_lastAreas, areas))
+            return areas.Length - _active.Length;
+
+        _lastAreas = (TsunamiArea[])areas.Clone();
         var active = areas.Where(a => _coasts.ContainsKey(a.Code)).OrderBy(a => a.Level)
             .Select(a => (_coasts[a.Code], a.Level)).ToArray();
         if (_active.AsSpan().SequenceEqual(active))
             return areas.Length - active.Length;
 
+        changed = true;
         ClearImage();
         _active = active;
         ActiveBounds = null;

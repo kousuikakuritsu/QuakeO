@@ -43,7 +43,11 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
 
             RegisterTray(window);
-            desktop.Exit += (_, _) => TrayIcon.SetIcons(this, null);
+            desktop.Exit += (_, _) =>
+            {
+                TrayIcon.SetIcons(this, null);
+                window.InstallUpdateOnExit();
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

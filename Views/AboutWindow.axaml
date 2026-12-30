@@ -14,16 +14,27 @@
       <TextBlock Text="{x:Static loc:Strings.AboutDescription}" HorizontalAlignment="Center" />
     </StackPanel>
     <Border Background="#17293B" CornerRadius="10" Padding="16,14">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-        <StackPanel VerticalAlignment="Center" Spacing="3">
-          <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" />
-          <HyperlinkButton x:Name="ReleaseLink" IsVisible="False" Padding="0" Foreground="#73E1C2"
-                           Content="{x:Static loc:Strings.OpenRelease}" />
+      <StackPanel Spacing="9">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel VerticalAlignment="Center" Spacing="3">
+            <TextBlock x:Name="UpdateStatus" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <HyperlinkButton x:Name="ReleaseLink" IsVisible="False" Padding="0" Foreground="#73E1C2"
+                             Content="{x:Static loc:Strings.OpenRelease}" />
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="CheckNow" Content="{x:Static loc:Strings.CheckUpdates}"
+                  Background="#74DDE4" Foreground="#102534" FontWeight="SemiBold"
+                  VerticalAlignment="Center" Padding="14,8" CornerRadius="6" />
+        </Grid>
+        <TextBlock x:Name="UpdateDetails" IsVisible="False" TextWrapping="Wrap" Foreground="#C2D3E2" />
+        <ProgressBar x:Name="DownloadProgress" IsVisible="False" Height="6" Minimum="0" Maximum="100"
+                     Foreground="#73E1C2" Background="#294259" />
+        <StackPanel x:Name="UpdateButtons" Orientation="Horizontal" IsVisible="False" Spacing="10">
+          <Button x:Name="UpdateAction" Background="#73E1C2" Foreground="#102534"
+                  FontWeight="SemiBold" Padding="14,8" CornerRadius="6" />
+          <Button x:Name="OpenDownloads" Content="{x:Static loc:Strings.OpenUpdateFolder}"
+                  Padding="14,8" CornerRadius="6" />
         </StackPanel>
-        <Button Grid.Column="1" x:Name="CheckNow" Content="{x:Static loc:Strings.CheckUpdates}"
-                Background="#74DDE4" Foreground="#102534" FontWeight="SemiBold"
-                VerticalAlignment="Center" Padding="14,8" CornerRadius="6" />
-      </Grid>
+      </StackPanel>
     </Border>
     <TextBlock Text="{x:Static loc:Strings.AboutNotice}" Foreground="#A7BBCC"
                FontSize="13" TextWrapping="Wrap" />

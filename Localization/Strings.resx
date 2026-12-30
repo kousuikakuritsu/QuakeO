@@ -341,12 +341,19 @@
   <data name="Setting_display_show_cwa_source" xml:space="preserve"><value>显示 CWA 来源标签</value></data>
   <data name="Setting_display_show_fps" xml:space="preserve"><value>显示帧率</value></data>
   <data name="Setting_display_show_fpsHint" xml:space="preserve"><value>在右上角显示 FPS</value></data>
-  <data name="Setting_nhk_ticker_enabled" xml:space="preserve"><value>显示 NHK 震度跑马灯</value></data>
+  <data name="Setting_nhk_ticker_enabled" xml:space="preserve"><value>显示 JMA 震度跑马灯</value></data>
+  <data name="CencTickerEnabled" xml:space="preserve"><value>显示 CENC 预测烈度跑马灯</value></data>
+  <data name="CencThreshold" xml:space="preserve"><value>CENC 跑马与语音最低预测烈度</value></data>
+  <data name="CencThresholdHint" xml:space="preserve"><value>1–12 度，包含所选等级。仅影响模型预测的县区列表，不改变地图着色。</value></data>
+  <data name="CencHeadline" xml:space="preserve"><value>{0:HH:mm}　{1}发生{2:0.0##}级地震</value></data>
+  <data name="CencParameters" xml:space="preserve"><value>震源深度{0:0.##}千米　最大预测烈度{1}度</value></data>
+  <data name="TickerIntensity" xml:space="preserve"><value>预测烈度{0}</value></data>
+  <data name="CencSimulation" xml:space="preserve"><value>【模拟】{0}</value></data>
   <data name="Setting_nhk_ticker_play_count" xml:space="preserve"><value>跑马灯循环播放次数</value></data>
   <data name="Setting_nhk_ticker_play_countHint" xml:space="preserve"><value>含首次播放，至少 1 次。滚轮手动翻页不计入次数</value></data>
   <data name="Setting_nhk_ticker_page_seconds" xml:space="preserve"><value>跑马灯每页显示时长</value></data>
   <data name="Setting_nhk_ticker_page_secondsHint" xml:space="preserve"><value>1–300 秒，适用于首页、震源页和分区页</value></data>
-  <data name="Setting_nhk_ticker_minimum_shindo" xml:space="preserve"><value>跑马灯最低显示震度</value></data>
+  <data name="Setting_nhk_ticker_minimum_shindo" xml:space="preserve"><value>JMA 跑马灯最低显示震度</value></data>
   <data name="Setting_nhk_ticker_minimum_shindoHint" xml:space="preserve"><value>仅展示达到所选震度的地区，不影响地图着色</value></data>
   <data name="Setting_display_show_jma_source" xml:space="preserve"><value>显示 JMA 来源标签</value></data>
   <data name="Setting_display_tsunami_max_rows" xml:space="preserve"><value>每页最多行数</value></data>
@@ -550,6 +557,31 @@
   <data name="UpdateAvailable" xml:space="preserve"><value>发现新版本 v{0}</value></data>
   <data name="NoUpdates" xml:space="preserve"><value>未发现更新的正式版</value></data>
   <data name="OpenRelease" xml:space="preserve"><value>查看更新并下载</value></data>
+  <data name="AutoDownloadUpdates" xml:space="preserve"><value>自动下载新版本</value></data>
+  <data name="AutoDownloadUpdatesHint" xml:space="preserve"><value>启动时及每 6 小时检查 GitHub 正式版。关闭后仍可按 F2 手动检查和下载。架空模式不检查。</value></data>
+  <data name="InstallUpdatesOnExit" xml:space="preserve"><value>退出时自动安装更新（Windows）</value></data>
+  <data name="InstallUpdatesOnExitHint" xml:space="preserve"><value>仅适用于 Windows 单文件版。托盘退出或 Alt+F4 时安装已下载的版本，收进托盘时不安装。</value></data>
+  <data name="CacheUpdates" xml:space="preserve"><value>版本更新安装包</value></data>
+  <data name="CacheConfirmUpdates" xml:space="preserve"><value>清除后，本次退出时不会安装已清除的版本。下次检查更新时可能重新下载。</value></data>
+  <data name="UpdateExitFailed" xml:space="preserve"><value>上次退出时未能安装更新。请确认程序目录可写、其他实例已关闭，或打开下载目录手动安装。</value></data>
+  <data name="UpdateFailureShortcut" xml:space="preserve"><value>上次安装失败 · F2</value></data>
+  <data name="UpdateShortcut" xml:space="preserve"><value>更新详情 · F2</value></data>
+  <data name="UpdateReadyShortcut" xml:space="preserve"><value>已下载 · F2</value></data>
+  <data name="UpdatePercent" xml:space="preserve"><value>下载更新 {0}%</value></data>
+  <data name="DownloadUpdate" xml:space="preserve"><value>下载更新</value></data>
+  <data name="UpdatePreparing" xml:space="preserve"><value>正在校验并准备安装…</value></data>
+  <data name="UpdateReady" xml:space="preserve"><value>安装包已校验，可安装并重启。</value></data>
+  <data name="UpdateOnExit" xml:space="preserve"><value>安装包已校验。退出程序时会自动安装，下次启动生效。收进托盘时不会安装。</value></data>
+  <data name="InstallAndRestart" xml:space="preserve"><value>安装并重启</value></data>
+  <data name="UpdateDebReady" xml:space="preserve"><value>安装包已校验。请用系统安装器完成授权和安装，然后重启 QuakeO。</value></data>
+  <data name="OpenDeb" xml:space="preserve"><value>打开 .deb 安装包</value></data>
+  <data name="OpenUpdateFolder" xml:space="preserve"><value>打开下载目录</value></data>
+  <data name="UpdateManualOnly" xml:space="preserve"><value>没有可自动校验的适用安装包，请前往发布页查看。</value></data>
+  <data name="UpdateManualReady" xml:space="preserve"><value>安装包已校验。当前运行方式不支持自动替换，请从下载目录手动安装。</value></data>
+  <data name="UpdateInvalid" xml:space="preserve"><value>安装包校验失败，已停止更新。请重新下载或查看发布页。</value></data>
+  <data name="UpdateDownloadFailed" xml:space="preserve"><value>下载失败，请检查网络、缓存目录权限和可用空间后重试。</value></data>
+  <data name="UpdateInstallFailed" xml:space="preserve"><value>无法安装更新，请检查安装目录的写入权限，或打开下载目录手动安装。</value></data>
+  <data name="UpdateWaitForAlerts" xml:space="preserve"><value>当前有地震或海啸预警，请在预警结束后再安装并重启。</value></data>
   <data name="CwaAlertTitle" xml:space="preserve"><value>強震即時警報</value></data>
   <data name="Group_Voice" xml:space="preserve"><value>语音播报</value></data>
   <data name="VoiceMode" xml:space="preserve"><value>播报方式</value></data>
@@ -568,6 +600,8 @@
   <data name="VoiceInformation" xml:space="preserve"><value>JMA 地震信息</value></data>
   <data name="VoiceLine" xml:space="preserve"><value>语音 {0:00}</value></data>
   <data name="VoicePreview" xml:space="preserve"><value>试听</value></data>
+  <data name="JapaneseKana" xml:space="preserve"><value>日语 TTS 使用纯假名</value></data>
+  <data name="JapaneseKanaHint" xml:space="preserve"><value>适用于 Edge TTS 和自定义 TTS 的固定台词与动态播报。未知读音的地名保留原文。关闭时仍对「大津波警報」和「大地震」使用假名。</value></data>
   <data name="EdgeLanguage" xml:space="preserve"><value>播报语言</value></data>
   <data name="EdgeJapanese" xml:space="preserve"><value>日语</value></data>
   <data name="EdgeChinese" xml:space="preserve"><value>中文</value></data>
@@ -576,8 +610,19 @@
   <data name="EdgeRateHint" xml:space="preserve"><value>范围 −50 到 100。0 为原速，20 表示加快 20%。</value></data>
   <data name="EdgeSource" xml:space="preserve"><value>播报震源信息</value></data>
   <data name="EdgeSourceHint" xml:space="preserve"><value>收到各来源地震信息时播报震源、震级和深度。预警期间只播短句和倒计时。</value></data>
-  <data name="EdgeAreas" xml:space="preserve"><value>播报各地实测震度</value></data>
-  <data name="EdgeAreasHint" xml:space="preserve"><value>仅播报 JMA 实测震度 3 及以上地区，按震度从高到低分组。</value></data>
+  <data name="EdgeAreas" xml:space="preserve"><value>播报 JMA 各地实测震度</value></data>
+  <data name="JmaSpeechMinimum" xml:space="preserve"><value>JMA 地区播报最低震度</value></data>
+  <data name="JmaSpeechMinimumHint" xml:space="preserve"><value>包含所选震度，默认震度 3。独立于跑马灯显示阈值。</value></data>
+  <data name="CencSpeech" xml:space="preserve"><value>播报 CENC 各地预测烈度</value></data>
+  <data name="CencSpeechHint" xml:space="preserve"><value>沿用“界面与显示”中的最低预测烈度，关闭跑马灯仍可播报。</value></data>
+  <data name="DisasterReminder" xml:space="preserve"><value>防灾提醒</value></data>
+  <data name="DisasterReminderHint" xml:space="preserve"><value>海啸预警详情中，若所在地属于日本临海震度分区且对应海岸达到津波警報或大津波警報，插播避难提醒。</value></data>
+  <data name="TtsParallelism" xml:space="preserve"><value>语音合成并发数</value></data>
+  <data name="TtsParallelismHint" xml:space="preserve"><value>1–16，默认 3。语音仍按顺序播放。自定义服务只支持单请求时请设为 1。</value></data>
+  <data name="SpeakTsunamiWarnings" xml:space="preserve"><value>播报海啸预警详情</value></data>
+  <data name="SpeakTsunamiWarningsHint" xml:space="preserve"><value>播报地区、等级、首波预计抵达时间及最大预计波高，使用日本时间。警报与注意报详情在当前语速上加 20 个百分点。</value></data>
+  <data name="SpeakTsunamiObservations" xml:space="preserve"><value>播报海啸观测详情</value></data>
+  <data name="SpeakTsunamiObservationsHint" xml:space="preserve"><value>按面板顺序播报各站新增或修订的最大观测波高和对应日本时间，语速加 20 个百分点。</value></data>
   <data name="EdgeProgress" xml:space="preserve"><value>台词缓存 {0} / {1}</value></data>
   <data name="EdgeStatus" xml:space="preserve"><value>{0} · {1:+0;-0;0}% · {2}</value></data>
   <data name="EdgeChecking" xml:space="preserve"><value>正在检查台词缓存…</value></data>
@@ -611,7 +656,7 @@
   <data name="CacheAtLeast" xml:space="preserve"><value>至少 {0}</value></data>
   <data name="CacheUsageDetail" xml:space="preserve"><value>{0:N0} 字节</value></data>
   <data name="CacheMode" xml:space="preserve"><value>磁盘缓存位置</value></data>
-  <data name="CacheHint" xml:space="preserve"><value>地图瓦片、地震历史和合成语音共用。切换后在新目录按需生成，原缓存保留。</value></data>
+  <data name="CacheHint" xml:space="preserve"><value>地图瓦片、地震历史、合成语音和更新安装包共用。切换后在新目录按需生成，原缓存保留。</value></data>
   <data name="CacheSystem" xml:space="preserve"><value>系统缓存目录</value></data>
   <data name="CacheProgram" xml:space="preserve"><value>程序目录下的 Cache</value></data>
   <data name="CacheCustom" xml:space="preserve"><value>自定义目录</value></data>
@@ -627,7 +672,7 @@
   <data name="TtsUrl" xml:space="preserve"><value>服务地址</value></data>
   <data name="TtsUrlHint" xml:space="preserve"><value>地址含 {text} 时发送 GET，否则发送 POST。服务须直接返回 WAV 或 MP3。本机地址直连。</value></data>
   <data name="TtsBody" xml:space="preserve"><value>POST 请求体（JSON）</value></data>
-  <data name="TtsBodyHint" xml:space="preserve"><value>字符串中可用 {text}、{language}、{voice}，数值可用 {rate}（百分比增量）或 {speed}（倍速）。</value></data>
+  <data name="TtsBodyHint" xml:space="preserve"><value>支持多行 JSON。字符串中可用 {text}、{language}、{voice}，数值可用 {rate}（百分比增量）或 {speed}（倍速）。</value></data>
   <data name="TtsProgram" xml:space="preserve"><value>本地合成程序</value></data>
   <data name="TtsProgramHint" xml:space="preserve"><value>只选择可信的可执行文件。保存后会自动执行以生成缓存。默认从标准输入读取 UTF-8 台词，向标准输出写音频。</value></data>
   <data name="TtsArgs" xml:space="preserve"><value>程序参数（JSON 数组）</value></data>

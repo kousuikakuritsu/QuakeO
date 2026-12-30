@@ -16,6 +16,16 @@ internal sealed record TsunamiArea(string Code, string Name, TsunamiLevel Level,
     public DateTimeOffset? FirstWaveAt { get; init; }
     internal double? VirtualHeightMeters { get; init; }
 
+    // Passing an ETA can indicate a possible arrival, never a confirmed observation.
+    internal static string ArrivalAt(string first, DateTimeOffset? expectedAt, DateTimeOffset now)
+    {
+        if (expectedAt is not { } eta || first is Confirmed or Possible)
+            return first;
+        if (now >= eta)
+            return Possible;
+        return eta - now <= TimeSpan.FromMinutes(5) ? Imminent : first;
+    }
+
     public static string FormatArrival(DateTimeOffset instant, DateTime? issueDayJst)
     {
         var jst = instant.ToJapanTime();
@@ -44,7 +54,16 @@ internal sealed record TsunamiReport(
 
     public TsunamiArea[] VisibleAreas(TsunamiStatus status, bool showForecast) =>
         status is not (TsunamiStatus.Active or TsunamiStatus.ForecastOnly) ? [] :
-        showForecast ? Areas : Areas.Where(a => a.Level != TsunamiLevel.Forecast).ToArray();
+        showForecast || Array.TrueForAll(Areas, static a => a.Level != TsunamiLevel.Forecast)
+            ? Areas : Areas.Where(a => a.Level != TsunamiLevel.Forecast).ToArray();
+
+    internal TsunamiReport WithVisibleObservations(TsunamiArea[] areas)
+    {
+        if (!IsVirtual || areas.Length == Areas.Length)
+            return this;
+        var names = areas.Select(a => a.Name).ToHashSet();
+        return this with { Observations = Observations.Where(o => names.Contains(o.Name)).ToArray() };
+    }
 
     public TsunamiStatus StatusAt(DateTimeOffset now)
     {

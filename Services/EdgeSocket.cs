@@ -9,7 +9,7 @@ using QuakeO.Configuration;
 
 namespace QuakeO.Services;
 
-// One session per batch. Interactive requests do not wait for the background batch.
+// One session per cache worker. Each connection handles one synthesis turn at a time.
 internal sealed class EdgeSocket : IDisposable
 {
     private static readonly Lazy<IWebProxy> Proxy = new(StationProxy.SystemProxy);

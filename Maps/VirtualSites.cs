@@ -62,6 +62,27 @@ public sealed partial class IntensityRegionLayer
         return true;
     }
 
+    // Both local maps are simplified independently at 0.01 degrees.
+    internal bool BordersCoast(int index, double latitude, double longitude)
+    {
+        if ((uint)index >= (uint)_regions.Length)
+            return false;
+        var x = longitude * Math.PI / 180 * EarthRadiusMeters;
+        foreach (var polygon in _regions[index].Polygons)
+        {
+            if (x < polygon.MinX - 1600 || x > polygon.MaxX + 1600)
+                continue;
+            foreach (var point in polygon.Rings[0].Points)
+            {
+                var dy = (point.Latitude - latitude) * 111_200;
+                var dx = (point.X - x) * point.CosLatitude;
+                if (dx * dx + dy * dy <= 1120 * 1120)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     internal string? AreaAt(double latitude, double longitude)
     {
         var index = FindContainingRegion(latitude, longitude);

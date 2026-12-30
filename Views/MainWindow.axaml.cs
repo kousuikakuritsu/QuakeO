@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     private Window? _pickOwner;
     private EarthquakeInformation? _focusedEarthquakeInformation;
     private EarthquakeInformation? _liveBulletin;
+    private CancellationTokenSource? _countyBulletin;
     private bool _viewingHistory;
     private CancellationTokenSource? _observationRequest;
     private sealed record DetailLookup(EarthquakeInformation Info, CancellationTokenSource Stop,
@@ -100,7 +101,7 @@ public partial class MainWindow : Window
         _voice = new VoicePlayer(settings.Voice, ReportAudioError);
         _audio.Muted = settings.MutedSounds;
         InitializeComponent();
-        Ticker.ApplySettings(settings.NhkTicker);
+        Ticker.ApplySettings(settings.NhkTicker, settings);
         Ticker.CurrentTsunamiNotice = info =>
         {
             var now = _clock.GetUtcNow();
@@ -316,6 +317,7 @@ public partial class MainWindow : Window
 
     private void ClearTicker()
     {
+        _countyBulletin?.Cancel();
         _liveBulletin = null;
         Ticker.Clear();
         ArrangeTicker();
@@ -715,6 +717,7 @@ public partial class MainWindow : Window
     {
         // Showing a hidden window raises Opened again. Keep the existing feeds.
         Opened -= OnOpened;
+        StartUpdateChecks();
         if (_virtual is not null)
             return;
         if (_settings.JmaFlashEnabled)
@@ -918,10 +921,14 @@ public partial class MainWindow : Window
 
     private void NotifyTsunami(TsunamiSoundState state, TsunamiReport report, DateTimeOffset now)
     {
+        var previous = state.Previous;
         var effect = state.Accept(report, now, out var line);
-        if (effect is EarthquakeSound.TsunamiClear or EarthquakeSound.TsunamiAlert || line is 5 or 9)
+        if (effect is EarthquakeSound.TsunamiClear or EarthquakeSound.TsunamiAlert || line is 5 or 9 ||
+            previous is not null && state.Previous is null)
             _voice.Stop(state);
-        _voice.Speak(line, state);
+        if (line.HasValue)
+            _voice.Tsunami(state, report, previous, now, state == _simulationSounds, _settings.ShowTsunamiForecast,
+                line, _settings.Voice.DisasterReminder ? _map.LocalCoastCode : null);
         if (effect is not { } sound)
             return;
         if (_settings.PopupOnTsunamiWarning && sound == EarthquakeSound.TsunamiAlert)
@@ -933,11 +940,9 @@ public partial class MainWindow : Window
     {
         _tsunamiStatus = report.StatusAt(now);
         var areas = report.VisibleAreas(_tsunamiStatus, _settings.ShowTsunamiForecast);
-        if (report.IsVirtual && areas.Length != report.Areas.Length)
-        {
-            var names = areas.Select(a => a.Name).ToHashSet();
-            report = report with { Observations = report.Observations.Where(o => names.Contains(o.Name)).ToArray() };
-        }
+        if (_tsunamiStatus is TsunamiStatus.Expired or TsunamiStatus.Stale or TsunamiStatus.Cancelled)
+            _voice.Stop(_simulatedTsunami is null ? _tsunamiSounds : _simulationSounds);
+        report = report.WithVisibleObservations(areas);
         var missing = _map.SetTsunamiAreas(areas);
         TsunamiPanel.Update(_settings, report, _tsunamiStatus, areas, missing, _simulatedTsunami is not null, now);
     }
@@ -1273,11 +1278,15 @@ public partial class MainWindow : Window
             _voice.Source(info);
         if (info.IsJmaIntensityReport && info.Observations is { } bands)
         {
+            if (_settings.NhkTicker.JmaEnabled)
+                _countyBulletin?.Cancel();
             if (_earthquakes.Count == 0)
                 _voice.Areas(bands, _map.JapanAreaNames);
             Ticker.Start(info, bands, _map.JapanAreaNames);
             ArrangeTicker();
         }
+        else if (info.Source == EarthquakeSource.Cenc)
+            _ = PublishCountyForecastAsync(info);
         // The agencies can report on the same tick. Queue the cards separately
         // and resolve the latest snapshot when each one actually gets focus.
         if (!_virtualInformation.Contains(info.EventId))
@@ -1320,16 +1329,22 @@ public partial class MainWindow : Window
         if (!fromHistory && !information.IsVirtual)
         {
             _audio.Play(EarthquakeSound.Information);
-            _voice.StopReport();
+            _voice.StopReport(information.Source);
             _voice.Speak(VoiceLines.Information(information));
             if (_earthquakes.Count == 0)
                 _voice.Source(information);
         }
         StopObservations();
-        if (!information.IsVirtual || fromHistory)
+        if (fromHistory)
             ClearTicker();
-        if (!information.IsVirtual && !fromHistory && information.IsJmaIntensityReport)
-            _liveBulletin = information;
+        else if (!information.IsVirtual)
+        {
+            if (_settings.NhkTicker.Shows(information))
+                ClearTicker();
+            _liveBulletin = information.IsJmaIntensityReport ? information : null;
+            if (information.Source == EarthquakeSource.Cenc)
+                _ = PublishCountyForecastAsync(information);
+        }
         if (TryFocusStrongAlert())
         {
             if (_liveBulletin is not null)
@@ -1357,6 +1372,38 @@ public partial class MainWindow : Window
         {
             ObservationStatus.Text = _map.ShowingInformationEstimate ? Strings.ModelEstimate : Strings.NoRegions;
             ObservationStatus.IsVisible = true;
+        }
+    }
+
+    private async Task PublishCountyForecastAsync(EarthquakeInformation info)
+    {
+        _countyBulletin?.Cancel();
+        if ((!_settings.NhkTicker.CencEnabled && !_voice.SpeaksCounties) || info.CreateIntensityEstimate() is not { } quake ||
+            _map.IntensityLayers.FirstOrDefault(l => l.Scale == IntensityRegionScale.ChinaMacroseismic) is not { } layer)
+            return;
+
+        using var request = new CancellationTokenSource();
+        _countyBulletin = request;
+        try
+        {
+            var bands = await layer.PredictCountiesAsync(quake, request.Token);
+            var threshold = _settings.NhkTicker.MinimumIntensity;
+            if (_closed || request.IsCancellationRequested || !bands.Values.Any(b => b >= threshold))
+                return;
+            if (_settings.NhkTicker.CencEnabled)
+            {
+                Ticker.Start(info, bands, _map.CountyNames);
+                ArrangeTicker();
+            }
+            if (_earthquakes.Count == 0)
+                _voice.Counties(bands, _map.CountyNames, threshold, info.IsVirtual);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) { Debug.WriteLine(ex); }
+        finally
+        {
+            if (_countyBulletin == request)
+                _countyBulletin = null;
         }
     }
 
@@ -1626,7 +1673,10 @@ public partial class MainWindow : Window
     {
         _closed = true;
         _virtual?.Clear();
+        _updateTimer.Stop();
         _releaseCheck?.Cancel();
+        _countyBulletin?.Cancel();
+        _transfer?.Cancel();
         _aboutWindow?.Close();
         _settingsWindow?.Close();
         StopObservations();

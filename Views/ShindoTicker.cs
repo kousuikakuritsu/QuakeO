@@ -16,8 +16,11 @@ public sealed class ShindoTicker : Canvas
 {
     private NhkTickerSettings _settings = new();
     private const double LineHeight = 44;
-    private const double LabelWidth = 148;
-    private const double AreaLeft = LabelWidth + 12;
+    private bool IsCenc => _bulletin?.Info.Source == EarthquakeSource.Cenc;
+    private static double BadgeWidth(bool cenc) => cenc ? 188 : 148;
+    private double LabelWidth => BadgeWidth(IsCenc);
+    private double AreaLeft => LabelWidth + 12;
+    private AppSettings _palette = new();
     private readonly List<(byte Band, string Text)> _lines = [];
     private sealed record Bulletin(EarthquakeInformation Info, IReadOnlyDictionary<string, byte> Bands,
         IReadOnlyDictionary<string, string> Names, string Title, string? Notice, bool Detailed);
@@ -40,11 +43,14 @@ public sealed class ShindoTicker : Canvas
 
     internal bool Active => Children.Count > 0;
 
-    internal void ApplySettings(NhkTickerSettings settings)
+    internal void ApplySettings(NhkTickerSettings settings, AppSettings? palette = null)
     {
-        var filterChanged = settings.MinimumBand != _settings.MinimumBand;
+        var filterChanged = IsCenc ? settings.MinimumIntensity != _settings.MinimumIntensity
+            : settings.MinimumBand != _settings.MinimumBand;
+        if (palette is not null)
+            _palette = palette;
         _settings = settings;
-        if (!settings.Enabled)
+        if (!(IsCenc ? settings.CencEnabled : settings.JmaEnabled))
         {
             Clear();
             return;
@@ -54,6 +60,12 @@ public sealed class ShindoTicker : Canvas
             // Refilter the complete snapshot without replaying the introduction.
             var page = Math.Min(_page, FirstAreaPage);
             LoadBulletin(bulletin.Info, bulletin.Bands, bulletin.Names, page);
+        }
+        else if (IsCenc && palette is not null)
+        {
+            var started = _start;
+            ShowPage(_page);
+            _start = started;
         }
     }
 
@@ -73,8 +85,10 @@ public sealed class ShindoTicker : Canvas
         _shownNotice = null;
     }
 
-    private static string Label(int band)
+    private static string Label(int band, bool cenc = false)
     {
+        if (cenc)
+            return string.Format(Strings.TickerIntensity, band);
         var value = Shindo.Labels[band];
         if (value.Length == 2)
             value = string.Format(value[1] == '+' ? Strings.TickerStrong : Strings.TickerWeak, value[0]);
@@ -84,10 +98,10 @@ public sealed class ShindoTicker : Canvas
     internal void Start(EarthquakeInformation info, IReadOnlyDictionary<string, byte> bands,
         IReadOnlyDictionary<string, string> mapNames)
     {
-        Clear();
-        if (!_settings.Enabled || !info.IsJmaIntensityReport)
+        if (!_settings.Shows(info))
             return;
-        _virtualEventId = info.IsVirtual ? info.EventId : null;
+        Clear();
+        _virtualEventId = info.IsVirtual && info.IsJmaIntensityReport ? info.EventId : null;
         LoadBulletin(info, bands, mapNames, 0);
     }
 
@@ -95,8 +109,10 @@ public sealed class ShindoTicker : Canvas
         IReadOnlyDictionary<string, string> mapNames, int page)
     {
         _lines.Clear();
-        var areas = bands.Where(p => MeetsThreshold(p.Value))
-            .Select(p => (Band: p.Value, Code: p.Key, Name: JmaObservations.AreaName(bands, p.Key) ?? mapNames.GetValueOrDefault(p.Key)))
+        var cenc = info.Source == EarthquakeSource.Cenc;
+        var available = Width - BadgeWidth(cenc) - 12;
+        var areas = bands.Where(p => cenc ? p.Value >= _settings.MinimumIntensity && p.Value <= 12 : MeetsThreshold(p.Value))
+            .Select(p => (Band: p.Value, Code: p.Key, Name: (cenc ? null : JmaObservations.AreaName(bands, p.Key)) ?? mapNames.GetValueOrDefault(p.Key)))
             .Where(p => !string.IsNullOrWhiteSpace(p.Name))
             .DistinctBy(p => (p.Band, p.Name))
             .OrderByDescending(p => p.Band);
@@ -109,7 +125,7 @@ public sealed class ShindoTicker : Canvas
             if (_lines.Count > 0 && _lines[^1].Band == area.Band)
             {
                 var candidate = _lines[^1].Text + "　" + name;
-                if (InkText.Fits(candidate, Width - AreaLeft))
+                if (InkText.Fits(candidate, available, cenc))
                 {
                     _lines[^1] = (area.Band, candidate);
                     continue;
@@ -120,6 +136,19 @@ public sealed class ShindoTicker : Canvas
         if (place is null)
         {
             Finish();
+            return;
+        }
+
+        if (cenc)
+        {
+            var quake = info.CreateIntensityEstimate();
+            var headline = string.Format(CultureInfo.InvariantCulture, Strings.CencHeadline,
+                info.OriginTimeUtc.ToLocalTime(), info.Location, quake?.Magnitude);
+            var parameters = string.Format(CultureInfo.InvariantCulture, Strings.CencParameters,
+                quake?.DepthKm, _lines[0].Band);
+            _bulletin = new Bulletin(info, bands, mapNames,
+                info.IsVirtual ? string.Format(Strings.CencSimulation, headline) : headline, parameters, false);
+            ShowPage(Math.Min(page, PageCount - 1));
             return;
         }
 
@@ -193,7 +222,7 @@ public sealed class ShindoTicker : Canvas
     internal void AppendVirtualAreas(EarthquakeInformation previous, EarthquakeInformation info,
         IReadOnlyDictionary<string, string> mapNames)
     {
-        if (!_settings.Enabled || info.EventId != _virtualEventId || info.Observations is not { } bands ||
+        if (!_settings.JmaEnabled || info.EventId != _virtualEventId || info.Observations is not { } bands ||
             previous.Observations is not { } old)
             return;
         if (Active)
@@ -234,7 +263,7 @@ public sealed class ShindoTicker : Canvas
 
     private void AddLine(string text, int row, double left = 0)
     {
-        var content = new InkText(text, Width - left);
+        var content = new InkText(text, Width - left, IsCenc);
         SetLeft(content, left);
         SetTop(content, row * LineHeight);
         Children.Add(content);
@@ -287,10 +316,10 @@ public sealed class ShindoTicker : Canvas
                 {
                     Width = LabelWidth,
                     Height = LineHeight,
-                    Background = Brushes.Green,
+                    Background = IsCenc ? new SolidColorBrush(_palette.GetChinaIntensityColor(area.Band)) : Brushes.Green,
                     BorderBrush = Brushes.Black,
                     BorderThickness = new Thickness(1),
-                    Child = new InkText(Label(area.Band), LabelWidth - 2)
+                    Child = new InkText(Label(area.Band, IsCenc), LabelWidth - 2, IsCenc)
                     {
                         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
                     }
@@ -310,19 +339,21 @@ public sealed class ShindoTicker : Canvas
     {
         private static readonly Typeface Japanese = new(new FontFamily("avares://QuakeO/Fonts#Noto Sans JP"),
             weight: FontWeight.Bold);
+        private static readonly Typeface Chinese = new(new FontFamily("avares://QuakeO/Fonts#Noto Sans SC"),
+            weight: FontWeight.Bold);
         private static readonly Pen Outline = new(Brushes.Black, 8, lineJoin: PenLineJoin.Round);
         private readonly Geometry _ink;
 
         private const double Padding = 12;
-        private static FormattedText Format(string text) =>
-            new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Japanese, 32, Brushes.White);
+        private static FormattedText Format(string text, bool chinese) =>
+            new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, chinese ? Chinese : Japanese, 32, Brushes.White);
 
-        internal static bool Fits(string text, double width) => Format(text).Width + Padding <= width;
+        internal static bool Fits(string text, double width, bool chinese) => Format(text, chinese).Width + Padding <= width;
 
-        internal InkText(string text, double maxWidth)
+        internal InkText(string text, double maxWidth, bool chinese)
         {
             AutomationProperties.SetName(this, text);
-            _ink = Format(text).BuildGeometry(default) ?? new RectangleGeometry();
+            _ink = Format(text, chinese).BuildGeometry(default) ?? new RectangleGeometry();
             Width = Math.Min(maxWidth, Math.Ceiling(_ink.Bounds.Width) + Padding);
             Height = LineHeight;
         }

@@ -15,6 +15,9 @@ internal sealed class LocalSite(LocationSettings location, IntensityRegionLayer 
     public LocationSettings Location => location;
     public IntensityRegionScale Scale => layer.Scale;
 
+    internal bool MatchesCoast(double latitude, double longitude) =>
+        Scale == IntensityRegionScale.JapanShindo && layer.BordersCoast(regionIndex, latitude, longitude);
+
     public static LocalSite? Resolve(AppSettings settings, IEnumerable<IntensityRegionLayer> layers)
     {
         if (settings.Location is not { } point)

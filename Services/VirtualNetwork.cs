@@ -124,26 +124,30 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
                 token.ThrowIfCancellationRequested();
                 Add(sites[i], i, null);
             }
-            _distantSea = _japan && signals.Count >= 3 && isLand?.Invoke(source.Latitude, source.Longitude) != true &&
+            _distantSea = signals.Count > 0 && isLand?.Invoke(source.Latitude, source.Longitude) != true &&
                            layer.IsDistantFromRegions(source, DistantSeaKm, token);
         }
         else
         {
             var nearest = double.PositiveInfinity;
-            var peak = 0;
-            foreach (var (site, code, km, band) in layer.MainlandSites(source, token, attenuation))
+            foreach (var (site, code, km, _) in layer.MainlandSites(source, token, attenuation))
             {
                 Add(site, signals.Count, code);
                 nearest = Math.Min(nearest, km);
-                peak = Math.Max(peak, band);
             }
             // Exercise eligibility only. A noisy offshore P-only solution may
             // otherwise invent strong mainland shaking. Keep all stations and
             // post-event bulletins, and never pass the input source to Locate.
             _distantSea = signals.Count > 0 && nearest >= DistantSeaKm &&
                            isLand?.Invoke(source.Latitude, source.Longitude) != true;
-            if (_distantSea && peak < MainlandThreshold)
-                _complete = true;
+        }
+        // Offshore inversions need a corroborating local footprint. A single
+        // outlying estimate must not trigger an exercise for the whole network.
+        if (_distantSea)
+        {
+            var threshold = _japan ? JapanOffshoreThreshold : MainlandThreshold;
+            _complete = _taiwan || !signals.Any(s => s.Peak >= threshold) ||
+                        signals.Count(s => s.Peak >= threshold - 1) < 3;
         }
         Signals = signals.OrderBy(x => x.P).ToArray();
         foreach (var signal in Signals)
@@ -152,7 +156,7 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
             if (until > End)
                 End = until;
         }
-        if (Signals.Length > 0)
+        if (Signals.Length > 0 && !(_taiwan && _distantSea))
             _bulletins = new VirtualBulletins(layer, eventId, Signals, source.OriginTimeUtc);
         if (Signals.Length >= 3)
         {
@@ -201,9 +205,9 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
             }
             // Exercise threshold applies only to first issuance. Keep revisions
             // even when the estimated magnitude or intensity subsequently drops.
-            if (_taiwan && _last is null && (located.Magnitude < 4.5 || peak < 3))
+            if (_taiwan && _last is null && !CwaAlert.IsWarning(located.Magnitude, peak))
                 return null;
-            _warning |= _taiwan ? CwaAlert.IsWarning(located.Magnitude, peak) : !_japan || peak >= 5;
+            _warning |= !_japan || peak >= 5;
             var final = _japan && _complete;
             _last = located with
             {

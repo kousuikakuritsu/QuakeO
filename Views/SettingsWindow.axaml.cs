@@ -118,10 +118,14 @@ public partial class SettingsWindow : Window
         };
     }
 
-    internal void ShowUpdate(Version? update)
+    internal void ShowUpdate(Version? update, int? percent, bool ready, bool failed)
     {
         UpdateLink.IsVisible = update is not null;
         UpdateLink.Content = update is null ? null : string.Format(Strings.UpdateAvailable, update);
+        About.Content = update is null ? string.Format(Strings.AboutShortcut, GitHubReleases.CurrentLabel)
+            : percent.HasValue ? string.Format(Strings.UpdatePercent, percent.Value)
+            : failed ? Strings.UpdateFailureShortcut
+            : ready ? Strings.UpdateReadyShortcut : Strings.UpdateShortcut;
     }
 
     internal void Configure(SettingsStore store, Action<AppSettings, Setting> apply, Action restart)
@@ -416,7 +420,7 @@ public partial class SettingsWindow : Window
             string[] labels = field.IsShindo ? ["0", "1", "2", "3", "4", Strings.Choice5Weak, Strings.Choice5Strong, Strings.Choice6Weak, Strings.Choice6Strong, "7"]
                 : field.Id == "app.mode" ? [Strings.NormalMode, Strings.ReplayMode, Strings.FictionalMode]
                 : [Strings.Mixed, Strings.NiedStyle, Strings.SrevStyle];
-            if (field.IsTickerShindo)
+            if (field.IsMinimumShindo)
             {
                 values = values[1..];
                 labels = labels[1..];
@@ -436,6 +440,14 @@ public partial class SettingsWindow : Window
         }
 
         var box = new TextBox { Text = current, PlaceholderText = field.IsCoordinate ? Strings.NotSet : "" };
+        if (field.Id == "voice.custom_body")
+        {
+            box.AcceptsReturn = true;
+            box.MinHeight = 120;
+            box.MaxHeight = 280;
+            box.VerticalContentAlignment = VerticalAlignment.Top;
+            ScrollViewer.SetVerticalScrollBarVisibility(box, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+        }
         if (!wide)
             box.Width = 132;
         if (field.Key is "custom_args" or "custom_body")

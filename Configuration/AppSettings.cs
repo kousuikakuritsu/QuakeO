@@ -9,8 +9,12 @@ namespace QuakeO.Configuration;
 
 internal enum StationStyle { Mix, Nied, Srev }
 internal enum RunMode { Normal, Replay, Fictional }
-internal sealed record NhkTickerSettings(bool Enabled = true, double PageSeconds = 4, int MinimumBand = 3, int PlayCount = 1)
+internal sealed record NhkTickerSettings(bool JmaEnabled = true, double PageSeconds = 4, int MinimumBand = 3,
+    int PlayCount = 1, int MinimumIntensity = 5, bool CencEnabled = true)
 {
+    internal bool Shows(EarthquakeInformation info) =>
+        info.Source == EarthquakeSource.Cenc ? CencEnabled : JmaEnabled && info.IsJmaIntensityReport;
+
     internal static int ReadMinimumBand(object? value) => Shindo.ConfiguredBand(value) is int band && band > 0 ? band : 3;
 }
 
@@ -22,6 +26,8 @@ public sealed class AppSettings
     public bool Fullscreen { get; private init; } = true;
     public bool AutoStart { get; private init; }
     public bool MinimizeOnAutoStart { get; private init; }
+    public bool AutoDownloadUpdates { get; private init; } = true;
+    public bool InstallUpdatesOnExit { get; private init; } = true;
     internal IReadOnlySet<EarthquakeSound> MutedSounds { get; private init; } = new HashSet<EarthquakeSound>();
     internal VoiceSettings Voice { get; private init; } = new();
     internal LocationSettings? Location { get; private init; }
@@ -260,6 +266,8 @@ public sealed class AppSettings
             Fullscreen = GetBool(app, "fullscreen", true),
             AutoStart = GetBool(app, "auto_start", false),
             MinimizeOnAutoStart = GetBool(app, "minimize_on_auto_start", false),
+            AutoDownloadUpdates = GetBool(app, "auto_download_updates", true),
+            InstallUpdatesOnExit = GetBool(app, "install_updates_on_exit", true),
             MutedSounds = Enum.GetValues<EarthquakeSound>().Where(sound =>
                 !GetBool(sounds, Path.GetFileNameWithoutExtension(EarthquakeAudioService.GetFileName(sound)), true)).ToHashSet(),
             CacheRoot = cacheRoot,
@@ -292,9 +300,11 @@ public sealed class AppSettings
             ShowFps = GetBool(display, "show_fps", false),
             TsunamiMaxRows = Math.Max(2, GetInteger(display, "tsunami_max_rows", 12) ?? 12),
             TsunamiPageSeconds = GetDuration(display, "tsunami_page_seconds", 5),
-            NhkTicker = new NhkTickerSettings(GetBool(ticker, "enabled", true),
+            NhkTicker = new NhkTickerSettings(GetBool(ticker, "jma_enabled", GetBool(ticker, "enabled", true)),
                 GetDuration(ticker, "page_seconds", 4),
-                NhkTickerSettings.ReadMinimumBand(minimumShindo), GetInteger(ticker, "play_count", 1) ?? 1),
+                NhkTickerSettings.ReadMinimumBand(minimumShindo), GetInteger(ticker, "play_count", 1) ?? 1,
+                Math.Clamp(GetInteger(ticker, "minimum_intensity", 5) ?? 5, 1, 12),
+                GetBool(ticker, "cenc_enabled", GetBool(ticker, "enabled", true))),
             HistoryLatestScale = GetHistoryLatestScale(display),
             HistorySlideInMs = GetMilliseconds(display, "history_slide_in_ms", 200),
             HistorySlideOutMs = GetMilliseconds(display, "history_slide_out_ms", 200),
@@ -534,6 +544,10 @@ public sealed class AppSettings
         # Start QuakeO at user login. Manual launches always open the window normally.
         auto_start = false
         minimize_on_auto_start = false
+        # Check at startup and every six hours. Fictional mode skips GitHub.
+        auto_download_updates = true
+        # Windows single-file builds only. Closing to the tray does not install.
+        install_updates_on_exit = true
 
         [sounds]
         eew_new = true
@@ -561,10 +575,13 @@ public sealed class AppSettings
         mode = "off"
         tone = "teto"
         edge_language = "ja"
+        japanese_kana = false
         edge_ja = "Nanami"
         edge_zh = "Xiaoxiao"
         edge_en = "Jenny"
         edge_rate = 0
+        # Maximum simultaneous syntheses for Edge or custom TTS (1-16).
+        tts_parallelism = 3
         # Custom TTS uses the same language and rate. Return WAV or MP3.
         custom_transport = "http"
         custom_voice = "default"
@@ -575,7 +592,13 @@ public sealed class AppSettings
         custom_program = ""
         custom_args = "[]"
         announce_source = true
-        announce_areas = true
+        announce_jma_areas = true
+        # Independent of the ticker. Accepts 1-4, "5-", "5+", "6-", "6+", 7.
+        jma_minimum_shindo = 3
+        announce_cenc_areas = true
+        disaster_reminder = true
+        announce_tsunami_warnings = true
+        announce_tsunami_observations = true
         line_00 = true
         line_01 = true
         line_02 = true
@@ -645,13 +668,16 @@ public sealed class AppSettings
         show_cwa_source = true
 
         [nhk_ticker]
-        enabled = true
+        jma_enabled = true
+        cenc_enabled = true
         # Total automatic passes per bulletin, including the first (minimum 1).
         play_count = 1
         # Seconds per page, including the headline and hypocenter (1-300).
         page_seconds = 4.0
         # Inclusive observed shindo threshold: 1-4, "5-", "5+", "6-", "6+", 7.
         minimum_shindo = 3
+        # Inclusive CENC county threshold for both the ticker and speech, independent of map colors.
+        minimum_intensity = 5
 
         [location]
         # Enable the marker and local S-wave alerts after setting both coordinates.

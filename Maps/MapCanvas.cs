@@ -100,6 +100,7 @@ public sealed class MapCanvas : Control, IDisposable
     private IntensityRegionScale? _virtualObservationScale;
     internal string? FlashAreas { get; private set; }
     internal IReadOnlyDictionary<string, string> JapanAreaNames { get; private set; } = new Dictionary<string, string>();
+    internal IReadOnlyDictionary<string, string> CountyNames { get; private set; } = new Dictionary<string, string>();
     internal int? FlashPeak => FlashAreas is not null && _observations is { Count: > 0 } ? _observations.Values.Max() : null;
     private double _flashTransitionSeconds;
     private double _waveAgeSeconds;
@@ -1553,10 +1554,17 @@ public sealed class MapCanvas : Control, IDisposable
             TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
     }
 
+    internal string? LocalCoastCode =>
+        Site is { Scale: IntensityRegionScale.JapanShindo } site
+            ? _tsunamiLayer?.NearestCode(site.Location.Latitude, site.Location.Longitude, site) : null;
+
     internal int SetTsunamiAreas(TsunamiArea[] areas)
     {
         var previous = _tsunamiLayer?.ActiveBounds;
-        var missing = _tsunamiLayer?.SetAreas(areas) ?? areas.Length;
+        var changed = false;
+        var missing = _tsunamiLayer?.SetAreas(areas, out changed) ?? areas.Length;
+        if (!changed)
+            return missing;
         if (_tsunamiLayer?.ActiveBounds is null)
         {
             _tsunamiElapsed.Reset();
@@ -1610,6 +1618,7 @@ public sealed class MapCanvas : Control, IDisposable
             }
             if (counties.Regions.Count > 0)
             {
+                CountyNames = counties.Regions.ToDictionary(r => r.Code, r => r.Name);
                 layers.Add(new IntensityRegionLayer(counties.Regions, _settings, IntensityRegionScale.ChinaMacroseismic, provinces));
             }
             if (hasTaiwan)
@@ -1964,20 +1973,31 @@ public sealed class MapCanvas : Control, IDisposable
 
         using (var path = geometry.Open())
         {
+            Span<Point> outside = stackalloc Point[samples];
             Span<Point> inside = halfWidth > 0 ? stackalloc Point[segmentCount] : [];
             if (halfWidth > 0)
                 path.SetFillRule(FillRule.EvenOdd);
+
+            // Mercator preserves east/west symmetry. Project one half of each
+            // geodesic, including both meridians, and reflect in world space.
+            var twiceCenterX = 2 * longitude1 * EarthRadiusMeters;
+            Point Mirror(Point point) => new(twiceCenterX - point.X, point.Y);
             var center = hasFade && innerDistance == 0 ? Project(WaveBearings[0], inner) : default;
-            for (var index = 0; index < samples; index++)
+            for (var index = 0; index <= segmentCount / 2; index++)
             {
-                var step = split && index >= samples / 2 ? index - 1 : index;
-                var bearing = WaveBearings[step == segmentCount ? 0 : step * bearingStride];
-                // Signed zero selects +pi or -pi at the cut in Atan2.
-                if (split && (step == 0 || step == segmentCount / 2 || step == segmentCount))
-                    bearing.Sin = index < samples / 2 ? 0.0 : -0.0;
+                var bearing = WaveBearings[index * bearingStride];
+                if (index == 0 || index == segmentCount / 2)
+                    bearing.Sin = 0;
                 var point = Project(bearing, outer);
+                // A split front has two distinct endpoints at the cut.
+                var mirror = split ? samples - 1 - index : index == 0 ? 0 : samples - index;
                 if (hasFade)
-                    state.Fade!.SetPair(index, point, innerDistance == 0 ? center : Project(bearing, inner));
+                {
+                    var back = innerDistance == 0 ? center : Project(bearing, inner);
+                    state.Fade!.SetPair(index, point, back);
+                    if (mirror != index)
+                        state.Fade.SetPair(mirror, Mirror(point), Mirror(back));
+                }
                 if (halfWidth > 0)
                 {
                     // The projected radial derivative is normal to the ring
@@ -1986,21 +2006,23 @@ public sealed class MapCanvas : Control, IDisposable
                         cosLatitude1 * outer.Cos * bearing.Cos - sinLatitude1 * outer.Sin);
                     var offset = radial * (halfWidth / radial.Length);
                     inside[index] = point - offset;
+                    if (mirror != index)
+                        inside[mirror] = Mirror(inside[index]);
                     point += offset;
                 }
-                if (index == 0 || (split && index == samples / 2))
-                {
-                    if (index != 0)
-                        path.EndFigure(false);
-                    path.BeginFigure(point, halfWidth > 0);
-                }
-                else
-                {
-                    path.LineTo(point);
-                }
+                outside[index] = point;
+                if (mirror != index)
+                    outside[mirror] = Mirror(point);
             }
 
-            path.EndFigure(!split);
+            var length = split ? samples / 2 : samples;
+            for (var start = 0; start < samples; start += length)
+            {
+                path.BeginFigure(outside[start], halfWidth > 0);
+                for (var i = start + 1; i < start + length; i++)
+                    path.LineTo(outside[i]);
+                path.EndFigure(!split);
+            }
             if (halfWidth > 0)
             {
                 path.BeginFigure(inside[0], true);
