@@ -252,6 +252,12 @@
   <data name="PendingValue" xml:space="preserve"><value>待定</value></data>
   <data name="PickEpicenter" xml:space="preserve"><value>单击选择模拟震央  ·  滚轮缩放  ·  左键拖动  ·  Esc 取消</value></data>
   <data name="PickLocation" xml:space="preserve"><value>从地图选择所在地</value></data>
+  <data name="EditDefaultView" xml:space="preserve"><value>调整地图视角</value></data>
+  <data name="ResetDefaultView" xml:space="preserve"><value>恢复默认视角</value></data>
+  <data name="ResetDefaultViewHint" xml:space="preserve"><value>恢复程序内置的地图中心和缩放倍数并保存</value></data>
+  <data name="EditViewHint" xml:space="preserve"><value>左键拖动 · 滚轮缩放 · Enter 保存 · Esc 取消</value></data>
+  <data name="SaveView" xml:space="preserve"><value>保存视角</value></data>
+  <data name="DefaultViewError" xml:space="preserve"><value>无法保存地图视角 · {0}</value></data>
   <data name="PickOnMap" xml:space="preserve"><value>在地图上选取震央</value></data>
   <data name="PickSite" xml:space="preserve"><value>单击选择所在地  ·  滚轮缩放  ·  左键拖动  ·  Esc 取消</value></data>
   <data name="ProxyAddress" xml:space="preserve"><value>系统代理地址无效</value></data>
@@ -333,6 +339,10 @@
   <data name="Setting_display_debugHint" xml:space="preserve"><value>在左下角显示连接、地图和运行信息</value></data>
   <data name="Setting_display_history_latest_scale" xml:space="preserve"><value>最新地震信息显示倍数</value></data>
   <data name="Setting_display_history_latest_scaleHint" xml:space="preserve"><value>右侧信息栏中最新一条的大小，0.5 至 3，设为 1 时与其他条目等大</value></data>
+  <data name="HistoryShowSource" xml:space="preserve"><value>显示地震信息栏来源标签</value></data>
+  <data name="HistoryShowSourceHint" xml:space="preserve"><value>在右侧信息栏的深度下方显示来源，沿用各机构的来源标签开关</value></data>
+  <data name="HistoryCenterSource" xml:space="preserve"><value>地震信息栏来源标签居中</value></data>
+  <data name="HistoryCenterSourceHint" xml:space="preserve"><value>开启后与深度文字中心对齐，关闭时右对齐</value></data>
   <data name="Setting_display_history_slide_in_ms" xml:space="preserve"><value>信息栏滑入时长</value></data>
   <data name="Setting_display_history_slide_in_msHint" xml:space="preserve"><value>毫秒，0 表示立即显示</value></data>
   <data name="Setting_display_history_slide_out_ms" xml:space="preserve"><value>信息栏滑出时长</value></data>
@@ -340,6 +350,8 @@
   <data name="Setting_display_show_cenc_source" xml:space="preserve"><value>显示 CENC 来源标签</value></data>
   <data name="Setting_display_show_cwa_source" xml:space="preserve"><value>显示 CWA 来源标签</value></data>
   <data name="Setting_display_show_fps" xml:space="preserve"><value>显示帧率</value></data>
+  <data name="RomanIntensity" xml:space="preserve"><value>烈度使用罗马数字</value></data>
+  <data name="RomanIntensityHint" xml:space="preserve"><value>将整数烈度 1 至 12 显示为 I 至 XII，震度和语音播报保持不变</value></data>
   <data name="Setting_display_show_fpsHint" xml:space="preserve"><value>在右上角显示 FPS</value></data>
   <data name="Setting_nhk_ticker_enabled" xml:space="preserve"><value>显示 JMA 震度跑马灯</value></data>
   <data name="CencTickerEnabled" xml:space="preserve"><value>显示 CENC 预测烈度跑马灯</value></data>
@@ -401,6 +413,18 @@
   <data name="Setting_map_earthquake_zoom" xml:space="preserve"><value>地震聚焦缩放</value></data>
   <data name="Setting_map_earthquake_zoomHint" xml:space="preserve"><value>0.1 – 60</value></data>
   <data name="Setting_map_prefer_affected_land" xml:space="preserve"><value>预警镜头偏向受影响陆地</value></data>
+  <data name="ShowDateLine" xml:space="preserve"><value>显示日界线（0 时线）</value></data>
+  <data name="DateLineColor" xml:space="preserve"><value>日界线颜色</value></data>
+  <data name="DateLineWidth" xml:space="preserve"><value>日界线宽度</value></data>
+  <data name="DateLineWidthHint" xml:space="preserve"><value>0 至 20 个逻辑像素，设为 0 时隐藏日界线。</value></data>
+  <data name="DateLineDashed" xml:space="preserve"><value>日界线使用虚线</value></data>
+  <data name="ShowDateLineHint" xml:space="preserve"><value>用虚线标出地方平太阳时为零时的经线。随地图时钟向西移动，回放和架空模式跟随各自的时钟。</value></data>
+  <data name="Setting_map_show_terminator" xml:space="preserve"><value>显示晨昏线</value></data>
+  <data name="Setting_map_show_terminatorHint" xml:space="preserve"><value>根据当前显示时间绘制昼夜分界线，并将夜间区域调暗。回放和架空模式跟随各自的时钟。</value></data>
+  <data name="Setting_map_terminator_color" xml:space="preserve"><value>晨昏线颜色</value></data>
+  <data name="Setting_map_terminator_width" xml:space="preserve"><value>晨昏线宽度</value></data>
+  <data name="Setting_map_terminator_widthHint" xml:space="preserve"><value>0 至 20 个逻辑像素，设为 0 时只显示夜间遮罩</value></data>
+  <data name="Setting_map_night_overlay_opacity" xml:space="preserve"><value>夜间遮罩不透明度</value></data>
   <data name="Setting_map_prefer_affected_landHint" xml:space="preserve"><value>保持震央可见，优先展示预估烈度或震度较高的陆地。没有着色区域时以震央为中心。</value></data>
   <data name="Setting_map_zoom" xml:space="preserve"><value>默认缩放</value></data>
   <data name="Setting_map_zoomHint" xml:space="preserve"><value>0.1 – 10</value></data>

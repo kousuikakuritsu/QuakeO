@@ -53,6 +53,18 @@ public sealed class MapCanvas : Control, IDisposable
 
     private AppSettings _settings;
     internal TimeProvider EventClock { get; set; } = TimeProvider.System;
+    private SolarTerminator? _terminator;
+    private DateTimeOffset? _displayTime;
+
+    // Replay bulletins can reset the displayed time without rewinding active waves.
+    internal void UpdateMapTime(DateTimeOffset now)
+    {
+        var midnightMoved = _dateLinePen is not null && _displayTime?.ToUnixTimeSeconds() != now.ToUnixTimeSeconds();
+        _displayTime = now;
+        if (midnightMoved || _settings.ShowTerminator && _terminator?.NeedsRedraw(now) == true)
+            InvalidateVisual();
+    }
+
     internal LocalSite? Site { get; private set; }
     internal void ConfigureLocation(AppSettings settings)
     {
@@ -146,6 +158,7 @@ public sealed class MapCanvas : Control, IDisposable
     public MapCanvas(AppSettings settings)
     {
         _settings = settings;
+        _dateLinePen = CreateDateLinePen(settings);
         _kyoshin = new KyoshinLayer(settings);
         WaveTravel.WarmUp();
         _oceanBrush = new SolidColorBrush(settings.Ocean);
@@ -184,20 +197,37 @@ public sealed class MapCanvas : Control, IDisposable
     {
         var previous = _settings;
         _settings = settings;
+        _dateLinePen = CreateDateLinePen(settings);
+        if (field.Id is "map.show_date_line" or "map.date_line_color" or "map.date_line_width" or "map.date_line_dashed")
+        {
+            InvalidateVisual();
+            return;
+        }
+        if (field.Id is "map.show_terminator" or "map.terminator_color" or "map.terminator_width" or "map.night_overlay_opacity")
+        {
+            if (!settings.ShowTerminator)
+                _terminator = null;
+            else
+                _terminator?.ApplySettings(settings);
+            InvalidateVisual();
+            return;
+        }
         _pWaveBrush.Color = settings.PWave;
         _sWaveBrush.Color = settings.SWave;
         _sWaveWarningBrush.Color = settings.SWaveWarning;
-        if (previous.KyoshinStyle != settings.KyoshinStyle ||
-            previous.KyoshinShowShindo != settings.KyoshinShowShindo || field.IsPalette)
+        var notationChanged = previous.RomanIntensity != settings.RomanIntensity;
+        var stationsChanged = previous.KyoshinStyle != settings.KyoshinStyle ||
+                              previous.KyoshinShowShindo != settings.KyoshinShowShindo || field.IsPalette;
+        if (stationsChanged)
         {
             var frame = _kyoshin.Frame;
             _kyoshin = new KyoshinLayer(settings);
             _kyoshin.Update(frame);
-            if (_mainlandStations is { } previousStations)
-            {
-                _mainlandStations = new KyoshinLayer(settings, mainland: true);
-                _mainlandStations.Update(previousStations.Frame);
-            }
+        }
+        if ((stationsChanged || notationChanged) && _mainlandStations is { } previousStations)
+        {
+            _mainlandStations = new KyoshinLayer(settings, mainland: true);
+            _mainlandStations.Update(previousStations.Frame);
         }
         if (previous.TsunamiFlash != settings.TsunamiFlash)
             _tsunamiWake.Stop();
@@ -205,7 +235,7 @@ public sealed class MapCanvas : Control, IDisposable
             LoadTsunamiLayer();
 
         var recalibrate = field.Section == "intensity";
-        if (field.IsPalette || recalibrate)
+        if (field.IsPalette || recalibrate || notationChanged)
         {
             foreach (var layer in _intensityLayers)
                 layer.ApplySettings(settings, recalibrate);
@@ -224,7 +254,7 @@ public sealed class MapCanvas : Control, IDisposable
         {
             RefreshLocalCamera();
             if (field.Section == "map" && CanFocusTsunami && _tsunamiLayer?.ActiveBounds is null)
-                TransitionToIdleView(settings.EarthquakeFocusTransitionSeconds);
+                TransitionToIdleView(EditingDefaultView ? 0 : settings.EarthquakeFocusTransitionSeconds);
             else if (field.Key == "earthquake_zoom" && _earthquakeInformation is { IsJmaFlash: false } current)
                 StartCameraTransition(current.Latitude, current.Longitude, settings.EarthquakeZoom,
                     settings.EarthquakeFocusTransitionSeconds, followEarthquakeZoom: false);
@@ -536,15 +566,26 @@ public sealed class MapCanvas : Control, IDisposable
         TransitionToIdleView(_tsunamiLayer?.ActiveBounds is null ? 0 : _settings.EarthquakeFocusTransitionSeconds);
     }
 
-    internal void BeginPointPicking()
+    internal bool EditingDefaultView { get; private set; }
+    internal (double Latitude, double Longitude, double Zoom)? EditedView =>
+        EditingDefaultView && _pickView is { } view
+            ? (Math.Atan(Math.Sinh(Math.PI * (1 - 2 * view.Y))) * 180 / Math.PI,
+                (view.X - Math.Floor(view.X)) * 360 - 180, view.Zoom)
+            : null;
+
+    internal void BeginPointPicking(bool editView = false)
     {
-        _pickView = ((_centerLongitude + 180) / 360, GetWorldPixelY(_centerLatitude, 1), _zoom);
-        Cursor = new Cursor(StandardCursorType.Cross);
+        EditingDefaultView = editView;
+        _pickView = editView
+            ? ((_settings.CenterLongitude + 180) / 360, GetWorldPixelY(_settings.CenterLatitude, 1), _settings.Zoom)
+            : ((_centerLongitude + 180) / 360, GetWorldPixelY(_centerLatitude, 1), _zoom);
+        Cursor = new Cursor(editView ? StandardCursorType.Hand : StandardCursorType.Cross);
         InvalidateVisual();
     }
 
     internal void CancelPointPicking()
     {
+        EditingDefaultView = false;
         _pickView = null;
         _pickPointer?.Capture(null);
         _pickPointer = null;
@@ -564,8 +605,10 @@ public sealed class MapCanvas : Control, IDisposable
         }
         var point = e.GetPosition(this);
         var scale = PickScale(view.Zoom);
-        var next = Math.Clamp(scale * Math.Pow(1.4, e.Delta.Y), VectorTileCache.TileSize,
-            MaximumWorldSize);
+        var next = scale * Math.Pow(1.4, e.Delta.Y);
+        if (EditingDefaultView)
+            next = Math.Clamp(next, Bounds.Width * 0.1, Bounds.Width * 10);
+        next = Math.Clamp(next, VectorTileCache.TileSize, MaximumWorldSize);
         var shift = 1 / scale - 1 / next;
         _pickView = (view.X + (point.X - Bounds.Width / 2) * shift,
             Math.Clamp(view.Y + (point.Y - Bounds.Height / 2) * shift, 0, 1), next / Bounds.Width);
@@ -634,7 +677,7 @@ public sealed class MapCanvas : Control, IDisposable
         _pickPointer = null;
         e.Pointer.Capture(null);
         e.Handled = true;
-        if (_dragging || !new Rect(Bounds.Size).Contains(point))
+        if (EditingDefaultView || _dragging || !new Rect(Bounds.Size).Contains(point))
             return;
         var scale = PickScale(view.Zoom);
         var x = view.X + (point.X - Bounds.Width / 2) / scale;
@@ -757,6 +800,11 @@ public sealed class MapCanvas : Control, IDisposable
         _renderCenterWorldY = view?.Y * worldPixelSize ?? GetWorldPixelY(_centerLatitude, worldPixelSize);
 
         DrawBackground(context);
+        if (_settings.ShowTerminator)
+            (_terminator ??= new SolarTerminator(_settings)).Draw(context, Bounds.Size, _displayTime ?? now,
+                _renderCenterWorldX / worldPixelSize, _renderCenterWorldY / worldPixelSize, worldPixelSize * _renderTileScale);
+        if (_dateLinePen is not null)
+            DrawDateLine(context, worldPixelSize, _displayTime ?? now);
         _kyoshin.Draw(context, Bounds.Size, _renderCenterWorldX / worldPixelSize,
             _renderCenterWorldY / worldPixelSize, worldPixelSize * _renderTileScale);
         _mainlandStations?.Draw(context, Bounds.Size, _renderCenterWorldX / worldPixelSize,
@@ -1734,6 +1782,32 @@ public sealed class MapCanvas : Control, IDisposable
         {
             ClearPreview();
         }
+    }
+
+    private Pen? _dateLinePen;
+
+    private static Pen? CreateDateLinePen(AppSettings settings) =>
+        settings.ShowDateLine && settings.DateLineWidth > 0 && settings.DateLineColor.A > 0
+            ? new Pen(new SolidColorBrush(settings.DateLineColor), settings.DateLineWidth,
+                settings.DateLineDashed ? DashStyle.Dash : null)
+            : null;
+
+    // Local mean midnight moves west by one world per UTC day.
+    internal static double MidnightWorldX(DateTimeOffset time) =>
+        0.5 - time.UtcDateTime.TimeOfDay.Ticks / (double)TimeSpan.TicksPerDay;
+
+    private void DrawDateLine(DrawingContext context, double worldSize, DateTimeOffset time)
+    {
+        var scale = worldSize * _renderTileScale;
+        var x = Bounds.Width / 2 + (MidnightWorldX(time) * worldSize - _renderCenterWorldX) * _renderTileScale;
+        var top = Bounds.Height / 2 - _renderCenterWorldY * _renderTileScale;
+        var bottom = Math.Min(Bounds.Height, top + scale);
+        top = Math.Max(0, top);
+        if (bottom <= top)
+            return;
+
+        for (x -= Math.Floor(x / scale) * scale; x <= Bounds.Width; x += scale)
+            context.DrawLine(_dateLinePen!, new Point(x, top), new Point(x, bottom));
     }
 
     internal static double GetWorldPixelY(double latitude, double worldPixelSize)

@@ -85,10 +85,10 @@ public sealed class ShindoTicker : Canvas
         _shownNotice = null;
     }
 
-    private static string Label(int band, bool cenc = false)
+    private string Label(int band, bool cenc = false)
     {
         if (cenc)
-            return string.Format(Strings.TickerIntensity, band);
+            return string.Format(Strings.TickerIntensity, _palette.FormatChinaIntensity(band));
         var value = Shindo.Labels[band];
         if (value.Length == 2)
             value = string.Format(value[1] == '+' ? Strings.TickerStrong : Strings.TickerWeak, value[0]);
@@ -144,10 +144,8 @@ public sealed class ShindoTicker : Canvas
             var quake = info.CreateIntensityEstimate();
             var headline = string.Format(CultureInfo.InvariantCulture, Strings.CencHeadline,
                 info.OriginTimeUtc.ToLocalTime(), info.Location, quake?.Magnitude);
-            var parameters = string.Format(CultureInfo.InvariantCulture, Strings.CencParameters,
-                quake?.DepthKm, _lines[0].Band);
             _bulletin = new Bulletin(info, bands, mapNames,
-                info.IsVirtual ? string.Format(Strings.CencSimulation, headline) : headline, parameters, false);
+                info.IsVirtual ? string.Format(Strings.CencSimulation, headline) : headline, null, false);
             ShowPage(Math.Min(page, PageCount - 1));
             return;
         }
@@ -186,7 +184,10 @@ public sealed class ShindoTicker : Canvas
 
     private void RefreshHeadline(Bulletin detail)
     {
-        var notice = detail.Detailed ? CurrentTsunamiNotice?.Invoke(detail.Info) ?? detail.Notice : detail.Notice;
+        var notice = IsCenc
+            ? string.Format(CultureInfo.InvariantCulture, Strings.CencParameters,
+                detail.Info.CreateIntensityEstimate()?.DepthKm, _palette.FormatChinaIntensity(_lines[0].Band))
+            : detail.Detailed ? CurrentTsunamiNotice?.Invoke(detail.Info) ?? detail.Notice : detail.Notice;
         if (Active && notice == _shownNotice)
             return;
         _shownNotice = notice;

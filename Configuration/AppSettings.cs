@@ -43,6 +43,14 @@ public sealed class AppSettings
     public double Zoom { get; private init; } = 3;
     public double EarthquakeZoom { get; private init; } = 30;
     public bool PreferAffectedLand { get; private init; } = true;
+    public bool ShowDateLine { get; private init; }
+    public Color DateLineColor { get; private init; } = Color.Parse("#BDFFFFFF");
+    public double DateLineWidth { get; private init; } = 1.5;
+    public bool DateLineDashed { get; private init; } = true;
+    public bool ShowTerminator { get; private init; }
+    public Color TerminatorColor { get; private init; } = Color.Parse("#80000000");
+    public double TerminatorWidth { get; private init; } = 2;
+    public double NightOverlayOpacity { get; private init; } = 0.25;
     public bool SimulationEnabled { get; private init; } = true;
     public bool SimulationShowMainlandStations { get; private init; }
     public string SimulationTitle { get; private init; } = Strings.SimulationDefaultTitle;
@@ -56,11 +64,14 @@ public sealed class AppSettings
     public double SimulationElapsedSeconds { get; private init; }
     public bool Debug { get; private init; }
     public bool ShowFps { get; private init; }
+    public bool RomanIntensity { get; private init; }
     public int TsunamiMaxRows { get; private init; } = 12;
     public double TsunamiPageSeconds { get; private init; } = 5;
     internal NhkTickerSettings NhkTicker { get; private init; } = new();
     internal const double DefaultHistoryLatestScale = 1.2;
     public double HistoryLatestScale { get; private init; } = DefaultHistoryLatestScale;
+    public bool HistoryShowSource { get; private init; }
+    public bool HistoryCenterSource { get; private init; }
     public int HistorySlideInMs { get; private init; } = 200;
     public int HistorySlideOutMs { get; private init; } = 200;
     public bool ShowJmaSource { get; private init; } = true;
@@ -285,6 +296,14 @@ public sealed class AppSettings
             Zoom = Math.Clamp(GetDouble(map, "zoom", 3), 0.1, 10),
             EarthquakeZoom = Math.Clamp(GetDouble(map, "earthquake_zoom", 30), 0.1, 60),
             PreferAffectedLand = GetBool(map, "prefer_affected_land", true),
+            ShowDateLine = GetBool(map, "show_date_line", false),
+            DateLineColor = GetColor(map, "date_line_color", "#BDFFFFFF"),
+            DateLineWidth = GetMapStyleValue(map, "date_line_width", 1.5, 20),
+            DateLineDashed = GetBool(map, "date_line_dashed", true),
+            ShowTerminator = GetBool(map, "show_terminator", false),
+            TerminatorColor = GetColor(map, "terminator_color", "#80000000"),
+            TerminatorWidth = GetMapStyleValue(map, "terminator_width", 2, 20),
+            NightOverlayOpacity = GetMapStyleValue(map, "night_overlay_opacity", 0.25, 1),
             SimulationEnabled = GetBool(simulation, "enabled", true),
             SimulationShowMainlandStations = GetBool(simulation, "show_mainland_stations", false),
             SimulationTitle = GetString(simulation, "title", Strings.SimulationDefaultTitle),
@@ -298,6 +317,7 @@ public sealed class AppSettings
             SimulationElapsedSeconds = Math.Max(0, GetDouble(simulation, "elapsed_seconds", 0)),
             Debug = GetBool(display, "debug", false),
             ShowFps = GetBool(display, "show_fps", false),
+            RomanIntensity = GetBool(display, "roman_intensity", false),
             TsunamiMaxRows = Math.Max(2, GetInteger(display, "tsunami_max_rows", 12) ?? 12),
             TsunamiPageSeconds = GetDuration(display, "tsunami_page_seconds", 5),
             NhkTicker = new NhkTickerSettings(GetBool(ticker, "jma_enabled", GetBool(ticker, "enabled", true)),
@@ -306,6 +326,8 @@ public sealed class AppSettings
                 Math.Clamp(GetInteger(ticker, "minimum_intensity", 5) ?? 5, 1, 12),
                 GetBool(ticker, "cenc_enabled", GetBool(ticker, "enabled", true))),
             HistoryLatestScale = GetHistoryLatestScale(display),
+            HistoryShowSource = GetBool(display, "history_show_source", false),
+            HistoryCenterSource = GetBool(display, "history_center_source", false),
             HistorySlideInMs = GetMilliseconds(display, "history_slide_in_ms", 200),
             HistorySlideOutMs = GetMilliseconds(display, "history_slide_out_ms", 200),
             ShowJmaSource = GetBool(display, "show_jma_source", true),
@@ -481,6 +503,12 @@ public sealed class AppSettings
         => table.TryGetValue(key, out var value) && value is long ms and >= 0 and <= int.MaxValue
             ? (int)ms : fallback;
 
+    private static double GetMapStyleValue(TomlTable map, string key, double fallback, double maximum)
+    {
+        var value = GetDouble(map, key, fallback);
+        return double.IsFinite(value) ? Math.Clamp(value, 0, maximum) : fallback;
+    }
+
     private static double GetDouble(TomlTable table, string key, double fallback)
         => table.TryGetValue(key, out var value) && value is IConvertible convertible
             ? convertible.ToDouble(System.Globalization.CultureInfo.InvariantCulture)
@@ -516,6 +544,16 @@ public sealed class AppSettings
             if (value == GetRomanIntensityLabel(i))
                 return (i, value);
         return (null, null);
+    }
+
+    internal string FormatChinaIntensity(int intensity, string? reading = null)
+    {
+        // Do not round away fractional readings supplied by an agency.
+        if (reading?.Contains('.') == true)
+            return reading;
+        return RomanIntensity && intensity is >= 1 and <= 12
+            ? GetRomanIntensityLabel(intensity)
+            : intensity.ToString(CultureInfo.InvariantCulture);
     }
 
     public static string GetRomanIntensityLabel(int intensity)
@@ -654,12 +692,15 @@ public sealed class AppSettings
         [display]
         debug = false
         show_fps = false
+        roman_intensity = false
         # Maximum table rows per page including group headers (minimum 2, also limited by window height).
         tsunami_max_rows = 12
         # Seconds per page when the tsunami table spans multiple pages (1-300).
         tsunami_page_seconds = 5.0
         # Scale of the newest earthquake relative to other history rows (0.5-3).
         history_latest_scale = 1.2
+        history_show_source = false
+        history_center_source = false
         # Earthquake history slide durations in milliseconds. Set either to 0 for an instant change.
         history_slide_in_ms = 200
         history_slide_out_ms = 200
@@ -709,6 +750,15 @@ public sealed class AppSettings
         earthquake_zoom = 30.0
         # Bias alert cameras toward land with estimated shaking, keeping the epicenter visible.
         prefer_affected_land = true
+        show_date_line = false
+        date_line_color = "#BDFFFFFF"
+        date_line_width = 1.5
+        date_line_dashed = true
+        show_terminator = false
+        # Line color (#RRGGBB or #AARRGGBB), width (0-20) and night opacity (0-1).
+        terminator_color = "#80000000"
+        terminator_width = 2.0
+        night_overlay_opacity = 0.25
 
         [colors]
         ocean = "#071521"

@@ -77,6 +77,7 @@ public partial class MainWindow
             _voice.StopPreview();
         };
         dialog.LocationPickRequested += () => BeginMapPick(dialog);
+        dialog.ViewEditRequested += () => BeginMapPick(dialog, editView: true);
         dialog.Closed += (_, _) => CancelMapPick(dialog);
         try
         {
@@ -158,7 +159,8 @@ public partial class MainWindow
         _map.ApplySettings(settings, field);
         if (old.SimulationShowMainlandStations != settings.SimulationShowMainlandStations)
             _virtual?.SetMainlandStationsVisible(settings.SimulationShowMainlandStations);
-        if (old.NhkTicker != settings.NhkTicker || field.IsPalette)
+        var notationChanged = old.RomanIntensity != settings.RomanIntensity;
+        if (old.NhkTicker != settings.NhkTicker || field.IsPalette || notationChanged)
         {
             Ticker.ApplySettings(settings.NhkTicker, settings);
             ArrangeTicker();
@@ -211,16 +213,18 @@ public partial class MainWindow
             TryFocusStrongAlert();
         }
 
-        if (field.Section == "colors")
+        if (field.Section == "colors" || notationChanged)
             LocalCard.RefreshColors(settings);
-        if (old.HistoryLatestScale != settings.HistoryLatestScale)
+        if (old.HistoryShowSource != settings.HistoryShowSource || old.HistoryCenterSource != settings.HistoryCenterSource)
+            History.ApplySettings(settings);
+        else if (old.HistoryLatestScale != settings.HistoryLatestScale)
             History.ApplySettings(settings, refreshContent: false);
-        if (field.IsPalette)
+        if (field.IsPalette || notationChanged)
         {
             IntensityLegend.Children.Clear();
             PopulateIntensityLegend();
         }
-        if (field.IsPalette || old.ShowCwaSource != settings.ShowCwaSource ||
+        if (field.IsPalette || notationChanged || old.ShowCwaSource != settings.ShowCwaSource ||
             old.ShowCencSource != settings.ShowCencSource || old.ShowJmaSource != settings.ShowJmaSource ||
             field.Section == "intensity")
         {

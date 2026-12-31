@@ -139,6 +139,7 @@ public partial class MainWindow : Window
         _map.SizeChanged += (_, _) => ArrangeTicker();
         History.SizeChanged += (_, _) => ArrangeTicker();
         _map.EventClock = _clock.WaveClock;
+        _map.UpdateMapTime(_clock.GetUtcNow());
         if (settings.Fictional)
         {
             _virtual = new VirtualEarthquakes(_map, QueueEarthquake, settings.SimulationShowMainlandStations);
@@ -173,6 +174,8 @@ public partial class MainWindow : Window
             UpdateClock(_clock.GetUtcNow());
         ReplayTimeText.IsVisible = settings.WolfxReplay || settings.Fictional;
         _map.PointPicked += OnPointPicked;
+        SaveView.Click += (_, _) => FinishViewEdit(true);
+        CancelView.Click += (_, _) => FinishViewEdit(false);
         FpsText.IsVisible = settings.ShowFps;
         TsunamiPanel.ReservationChanged += UpdateHistoryInset;
         FpsText.SizeChanged += (_, _) => UpdateHistoryInset();
@@ -191,6 +194,7 @@ public partial class MainWindow : Window
         _timer.Tick += (_, _) =>
         {
             var now = _clock.GetUtcNow();
+            _map.UpdateMapTime(now);
             if (Ticker.Active)
             {
                 Ticker.Advance();
@@ -339,6 +343,12 @@ public partial class MainWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_map.EditingDefaultView && e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            FinishViewEdit(true);
+            return;
+        }
         if (e.Key == Key.F2)
         {
             e.Handled = true;
@@ -518,7 +528,7 @@ public partial class MainWindow : Window
         _debugStatus.Text += (_debugStatus.Text?.Length > 0 ? "；" : "") + Strings.ReplaySent;
     }
 
-    private void BeginMapPick(Window owner)
+    private void BeginMapPick(Window owner, bool editView = false)
     {
         if (_pickOwner is { } previous)
         {
@@ -526,8 +536,10 @@ public partial class MainWindow : Window
             previous.Show(this);
         }
         _pickOwner = owner;
-        _map.BeginPointPicking();
-        PickHintText.Text = owner is SettingsWindow
+        _map.BeginPointPicking(editView);
+        ViewButtons.IsVisible = editView;
+        PickHint.IsHitTestVisible = editView;
+        PickHintText.Text = editView ? Strings.EditViewHint : owner is SettingsWindow
             ? Strings.PickSite
             : Strings.PickEpicenter;
         PickHint.IsVisible = true;
@@ -537,6 +549,17 @@ public partial class MainWindow : Window
         owner.Hide();
         if (IsVisible)
             Activate();
+    }
+
+    private void FinishViewEdit(bool save)
+    {
+        if (_pickOwner is not SettingsWindow settings || !_map.EditingDefaultView)
+            return;
+        if (save && _map.EditedView is { } view)
+            settings.SetDefaultView(view.Latitude, view.Longitude, view.Zoom);
+        CancelMapPick(settings);
+        if (IsVisible)
+            settings.Show(this);
     }
 
     private void CancelMapPick(Window owner)
@@ -1648,7 +1671,8 @@ public partial class MainWindow : Window
             var stripe = new Border { Background = new SolidColorBrush(color) };
             Grid.SetColumn(stripe, 1);
             row.Children.Add(stripe);
-            AddLabel(intensity == 10 ? "≥10" : intensity.ToString(), 0, HorizontalAlignment.Right);
+            if (intensity is int level)
+                AddLabel((level == 10 ? "≥" : "") + _settings.FormatChinaIntensity(level), 0, HorizontalAlignment.Right);
             AddLabel(shindo, 2, HorizontalAlignment.Left);
             IntensityLegend.Children.Add(row);
 

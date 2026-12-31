@@ -16,6 +16,7 @@ public partial class EarthquakeCard : UserControl
     private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#333333"));
     private static readonly IBrush InformationBlue = new SolidColorBrush(Color.Parse("#12528A"));
     private static readonly Color Unknown = Color.Parse("#526579");
+    private Viewbox? _historyBadge;
 
     public EarthquakeCard() => InitializeComponent();
 
@@ -34,12 +35,31 @@ public partial class EarthquakeCard : UserControl
         card.DetailLayout.RowSpacing = 0;
         card.Location.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
         card.Origin.FontSize = 40;
+        // Keep the depth block right-aligned and center both rows on its actual width.
+        var depthBlock = new Grid
+        {
+            RowDefinitions = new RowDefinitions("46,48"),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right
+        };
+        card.SourceDetails.Children.Remove(card.DepthBox);
+        Grid.SetColumn(card.DepthBox, 0);
+        card.DepthBox.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        depthBlock.Children.Add(card.DepthBox);
+        card.HeaderLayout.Children.Remove(card.SourceBadge);
+        card._historyBadge = new Viewbox
+        {
+            Child = card.SourceBadge,
+            Margin = new Thickness(0, 2, 0, 4)
+        };
+        Grid.SetRow(card._historyBadge, 1);
+        depthBlock.Children.Add(card._historyBadge);
+        Grid.SetRow(depthBlock, 1);
+        card.SourceDetails.Children.Add(depthBlock);
         Grid.SetRow(card.SourceDetails, 0);
         Grid.SetColumn(card.SourceDetails, 1);
+        Grid.SetRowSpan(card.SourceDetails, 2);
         card.SourceDetails.ColumnDefinitions = new ColumnDefinitions("*");
-        card.SourceDetails.RowDefinitions = new RowDefinitions("*,46");
-        Grid.SetColumn(card.DepthBox, 0);
-        Grid.SetRow(card.DepthBox, 1);
+        card.SourceDetails.RowDefinitions = new RowDefinitions("*,Auto");
         card.MagnitudeBox.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         card.MagnitudeBox.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
         card.Magnitude.FontSize = 76;
@@ -132,7 +152,8 @@ public partial class EarthquakeCard : UserControl
     {
         FontFamily = source == EarthquakeSource.Jma ? Japanese : Chinese;
         Header.Background = background;
-        Headline.Foreground = ReportNumber.Foreground = SourceName.Foreground = SourceBadge.BorderBrush = foreground;
+        Headline.Foreground = ReportNumber.Foreground = foreground;
+        SourceName.Foreground = SourceBadge.BorderBrush = _historyBadge is null ? foreground : Ink;
         Headline.Text = heading;
         ReportNumber.Text = report;
         SourceName.Text = source switch
@@ -146,7 +167,10 @@ public partial class EarthquakeCard : UserControl
             EarthquakeSource.Simulation => Strings.SimulationBadge,
             _ => Strings.UnknownSource
         };
-        SourceBadge.IsVisible = !string.IsNullOrEmpty(SourceName.Text);
+        SourceBadge.IsVisible = !string.IsNullOrEmpty(SourceName.Text) && (_historyBadge is null || settings.HistoryShowSource);
+        if (_historyBadge is { } badge)
+            badge.HorizontalAlignment = settings.HistoryCenterSource
+                ? Avalonia.Layout.HorizontalAlignment.Center : Avalonia.Layout.HorizontalAlignment.Right;
     }
 
     private void SetChinaPeak(AppSettings settings, string? value, string label)
@@ -172,10 +196,11 @@ public partial class EarthquakeCard : UserControl
         var number = band switch
         {
             null => "—",
+            _ when !shindo => settings.FormatChinaIntensity(band.Value, raw),
             5 or 6 when shindo => "5",
             7 or 8 when shindo => "6",
             9 when shindo => "7",
-            _ => raw ?? band.Value.ToString(CultureInfo.InvariantCulture)
+            _ => band.Value.ToString(CultureInfo.InvariantCulture)
         };
 
         // Fit ink bounds rather than line height, which varies between CJK font families.

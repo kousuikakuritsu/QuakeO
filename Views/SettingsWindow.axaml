@@ -63,6 +63,12 @@
         </Border>
         <Button x:Name="PickLocation" IsVisible="False" Content="{x:Static loc:Strings.PickLocation}" Padding="14,8"
                 Margin="0,6,0,0" Background="#74DDE4" Foreground="#102534" FontWeight="SemiBold" />
+        <StackPanel x:Name="ViewActions" Orientation="Horizontal" Spacing="10" Margin="0,6,0,0" IsVisible="False">
+          <Button x:Name="EditView" Content="{x:Static loc:Strings.EditDefaultView}" Padding="14,8"
+                  Background="#74DDE4" Foreground="#102534" FontWeight="SemiBold" />
+          <Button x:Name="ResetView" Content="{x:Static loc:Strings.ResetDefaultView}" Padding="14,8"
+                  ToolTip.Tip="{x:Static loc:Strings.ResetDefaultViewHint}" />
+        </StackPanel>
       </StackPanel>
       <ScrollViewer Grid.Row="1" x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,12,10" Spacing="5">

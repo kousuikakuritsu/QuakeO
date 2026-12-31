@@ -160,7 +160,7 @@ internal sealed class KyoshinLayer
             paint.Color = new SKColor(255, 255, 255, 150);
             canvas.DrawCircle(24, 24, 23, paint);
 
-            var label = _mainland ? band.ToString(System.Globalization.CultureInfo.InvariantCulture) : Shindo.Labels[band];
+            var label = _mainland ? _settings.FormatChinaIntensity(band) : Shindo.Labels[band];
             var split = !_mainland && label.Length == 2;
             font.Size = split ? 35 : label.Length == 2 ? 29 : 42;
             using var digit = font.GetTextPath(split ? label[..1] : label, SKPoint.Empty);
@@ -168,7 +168,10 @@ internal sealed class KyoshinLayer
             paint.Style = SKPaintStyle.Fill;
             paint.Color = color.R * 299 + color.G * 587 + color.B * 114 >= 140000 ? SKColors.Black : SKColors.White;
             canvas.Save();
-            canvas.Translate((split ? 17 : 24) - box.MidX, 24 - box.MidY);
+            canvas.Translate(split ? 17 : 24, 24);
+            if (_mainland && _settings.RomanIntensity && box.Width > 36)
+                canvas.Scale(36 / box.Width);
+            canvas.Translate(-box.MidX, -box.MidY);
             canvas.DrawPath(digit, paint);
             canvas.Restore();
             if (split)

@@ -8,7 +8,7 @@
     <Border x:Name="ContentFrame" CornerRadius="8" ClipToBounds="True">
       <Grid x:Name="CardLayout" RowDefinitions="50,2,*">
         <Border x:Name="Header" Padding="5,0,6,0">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <Grid x:Name="HeaderLayout" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
               <TextBlock x:Name="Headline" FontSize="30" FontWeight="Black" LetterSpacing="0.5" />
             </Viewbox>

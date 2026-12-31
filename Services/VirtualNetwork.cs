@@ -41,8 +41,10 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
     private const int MainlandThreshold = 5;
     private const int JapanOffshoreThreshold = 4;
     private bool _distantSea;
-    private static readonly int[] CencUpdates = [0, 4, 10, 20, 30];
-    private static readonly int[] JmaUpdates = [0, 4, 10, 20, 30, 60, 90, 135];
+    // Seconds from first eligibility. All three agencies revise rapidly as picks
+    // arrive, then JMA continues at a slower cadence until its separate final.
+    private static readonly int[] EarlyUpdates = [0, 2, 4, 6, 8, 10, 15, 20, 25, 30];
+    private static readonly int[] JmaUpdates = [.. EarlyUpdates, 40, 50, 60, 75, 90, 105, 120, 135, 150, 165];
     private const int JmaFinalDelaySeconds = 180;
     internal Signal[] Signals { get; private set; } = [];
     internal DateTimeOffset End { get; private set; }
@@ -226,7 +228,7 @@ internal sealed class VirtualNetwork(IntensityRegionLayer layer, string eventId)
         // All networks already waited for enough picks. Use the same processing
         // delay from that point, independent of travel time to the stations.
         var elapsed = (now - _ready).TotalSeconds - 0.5;
-        var updates = _japan ? JmaUpdates : CencUpdates;
+        var updates = _japan ? JmaUpdates : EarlyUpdates;
         // All simulated triggers have an S arrival. At great depths it can
         // follow P by several minutes, so don't close the inversion on P alone.
         var canFinish = now >= _thirdS && (!_japan || elapsed >= JmaFinalDelaySeconds);

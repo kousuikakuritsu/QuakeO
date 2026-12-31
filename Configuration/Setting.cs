@@ -15,9 +15,10 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
     internal string Key { get; } = Id.Split('.')[1];
     internal object? Default => Read(Defaults);
     internal int? VoiceLine { get; init; }
-    internal bool IsColor => Section == "colors" && Default is string;
+    internal bool IsColor => Id is "map.terminator_color" or "map.date_line_color" || Section == "colors" && Default is string;
     internal bool IsPalette => Section == "colors" && !Restart && Key is not ("p_wave" or "s_wave" or "s_wave_warning");
     internal bool IsCoordinate => Section == "location" && Key is "latitude" or "longitude";
+    internal bool IsDefaultView => Id is "map.center_latitude" or "map.center_longitude" or "map.zoom";
     internal bool IsMinimumShindo => Id is "nhk_ticker.minimum_shindo" or "voice.jma_minimum_shindo";
     internal bool IsShindo => IsMinimumShindo || Section == "location" && Key.EndsWith("_shindo", StringComparison.Ordinal);
     internal static string[] ShindoChoices => Shindo.Labels;
@@ -130,6 +131,7 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("app.auto_download_updates", Strings.AutoDownloadUpdates, Strings.AutoDownloadUpdatesHint),
             new("app.install_updates_on_exit", Strings.InstallUpdatesOnExit, Strings.InstallUpdatesOnExitHint),
             new("display.show_fps", Strings.Setting_display_show_fps, Strings.Setting_display_show_fpsHint),
+            new("display.roman_intensity", Strings.RomanIntensity, Strings.RomanIntensityHint),
             new("nhk_ticker.jma_enabled", Strings.Setting_nhk_ticker_enabled),
             new("nhk_ticker.cenc_enabled", Strings.CencTickerEnabled),
             new("nhk_ticker.play_count", Strings.Setting_nhk_ticker_play_count, Strings.Setting_nhk_ticker_play_countHint, 1),
@@ -137,6 +139,8 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("nhk_ticker.minimum_shindo", Strings.Setting_nhk_ticker_minimum_shindo, Strings.Setting_nhk_ticker_minimum_shindoHint),
             new("nhk_ticker.minimum_intensity", Strings.CencThreshold, Strings.CencThresholdHint, 1, 12),
             new("display.history_latest_scale", Strings.Setting_display_history_latest_scale, Strings.Setting_display_history_latest_scaleHint, 0.5, 3),
+            new("display.history_show_source", Strings.HistoryShowSource, Strings.HistoryShowSourceHint),
+            new("display.history_center_source", Strings.HistoryCenterSource, Strings.HistoryCenterSourceHint),
             new("display.show_jma_source", Strings.Setting_display_show_jma_source),
             new("display.show_cenc_source", Strings.Setting_display_show_cenc_source),
             new("display.show_cwa_source", Strings.Setting_display_show_cwa_source),
@@ -169,6 +173,14 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
             new("map.zoom", Strings.Setting_map_zoom, Strings.Setting_map_zoomHint, 0.1, 10),
             new("map.earthquake_zoom", Strings.Setting_map_earthquake_zoom, Strings.Setting_map_earthquake_zoomHint, 0.1, 60),
             new("map.prefer_affected_land", Strings.Setting_map_prefer_affected_land, Strings.Setting_map_prefer_affected_landHint),
+            new("map.show_date_line", Strings.ShowDateLine, Strings.ShowDateLineHint),
+            new("map.date_line_color", Strings.DateLineColor),
+            new("map.date_line_width", Strings.DateLineWidth, Strings.DateLineWidthHint, 0, 20),
+            new("map.date_line_dashed", Strings.DateLineDashed),
+            new("map.show_terminator", Strings.Setting_map_show_terminator, Strings.Setting_map_show_terminatorHint),
+            new("map.terminator_color", Strings.Setting_map_terminator_color),
+            new("map.terminator_width", Strings.Setting_map_terminator_width, Strings.Setting_map_terminator_widthHint, 0, 20),
+            new("map.night_overlay_opacity", Strings.Setting_map_night_overlay_opacity, Strings.Setting_colors_intensity_overlay_opacityHint, 0, 1),
             new("wave.zoom_out_distance_km", Strings.Setting_wave_zoom_out_distance_km, Strings.Setting_wave_zoom_out_distance_kmHint, 1),
             new("colors.p_wave", Strings.Setting_colors_p_wave),
             new("colors.s_wave", Strings.Setting_colors_s_wave),

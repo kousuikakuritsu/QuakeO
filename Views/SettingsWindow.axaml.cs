@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
     private readonly Dictionary<Setting, TextBox> _coordinates = [];
     private bool _advancedUnlocked;
     internal event Action? LocationPickRequested;
+    internal event Action? ViewEditRequested;
     internal event Action? AboutRequested;
     internal event Action<int>? VoicePreviewRequested;
     internal event Action? EdgeRetryRequested;
@@ -98,6 +99,17 @@ public partial class SettingsWindow : Window
             Flush();
             LocationPickRequested?.Invoke();
         };
+        EditView.Click += (_, _) =>
+        {
+            Flush();
+            ViewEditRequested?.Invoke();
+        };
+        ResetView.Click += (_, _) =>
+        {
+            Flush();
+            var defaults = new AppSettings();
+            SetDefaultView(defaults.CenterLatitude, defaults.CenterLongitude, defaults.Zoom);
+        };
         Done.Click += (_, _) =>
         {
             Flush();
@@ -157,16 +169,23 @@ public partial class SettingsWindow : Window
 
     internal void ShowError(string message) => Message(message, Failure);
 
-    internal void SetPickedLocation(double latitude, double longitude)
+    internal void SetPickedLocation(double latitude, double longitude) =>
+        SaveMapSelection(latitude, longitude, null);
+
+    internal void SetDefaultView(double latitude, double longitude, double zoom) =>
+        SaveMapSelection(latitude, longitude, zoom);
+
+    private void SaveMapSelection(double latitude, double longitude, double? zoom)
     {
-        var lat = Setting.All.Single(f => f.Id == "location.latitude");
-        var lon = Setting.All.Single(f => f.Id == "location.longitude");
+        static (Setting Field, string Input) Value(string id, double value) =>
+            (Setting.All.Single(f => f.Id == id), value.ToString("0.######", CultureInfo.InvariantCulture));
+        var changes = zoom is double scale
+            ? new[] { Value("map.center_latitude", latitude), Value("map.center_longitude", longitude), Value("map.zoom", scale) }
+            : new[] { Value("location.latitude", latitude), Value("location.longitude", longitude) };
         try
         {
-            var settings = _store.SaveChanges(
-                (lat, latitude.ToString("0.######", CultureInfo.InvariantCulture)),
-                (lon, longitude.ToString("0.######", CultureInfo.InvariantCulture)));
-            foreach (var field in new[] { lat, lon })
+            var settings = _store.SaveChanges(changes);
+            foreach (var (field, _) in changes)
             {
                 _errors.Remove(field);
                 if (_coordinates.TryGetValue(field, out var box))
@@ -175,14 +194,14 @@ public partial class SettingsWindow : Window
                     _rows[field].BorderBrush = null;
                 }
             }
-            _apply(settings, lat);
+            _apply(settings, changes[0].Field);
             UpdateFooter();
-            if (settings.Location is null)
+            if (zoom is null && settings.Location is null)
                 Message(Strings.LocationSaved, Amber);
         }
         catch (Exception ex)
         {
-            ShowError(string.Format(Strings.LocationError, ex.Message));
+            ShowError(string.Format(zoom.HasValue ? Strings.DefaultViewError : Strings.LocationError, ex.Message));
         }
     }
 
@@ -206,6 +225,7 @@ public partial class SettingsWindow : Window
             Strings.SaveHelp;
         AdvancedWarning.IsVisible = items.Any(f => f.IsAdvanced);
         PickLocation.IsVisible = items.Any(f => f.IsCoordinate || f.Id == "location.enabled");
+        ViewActions.IsVisible = items.Any(f => f.IsDefaultView);
         Rows.Children.Clear();
         foreach (var field in items)
         {
@@ -452,7 +472,7 @@ public partial class SettingsWindow : Window
             box.Width = 132;
         if (field.Key is "custom_args" or "custom_body")
             box.TextWrapping = TextWrapping.Wrap;
-        if (field.IsCoordinate)
+        if (field.IsCoordinate || field.IsDefaultView)
             _coordinates[field] = box;
         ColorPicker? preview = null;
         var syncingColor = false;
@@ -485,7 +505,7 @@ public partial class SettingsWindow : Window
                 try { preview.Color = color; }
                 finally { syncingColor = false; }
             }
-            if (field.IsCoordinate && input == _store.Get(field) && !_errors.ContainsKey(field))
+            if ((field.IsCoordinate || field.IsDefaultView) && input == _store.Get(field) && !_errors.ContainsKey(field))
             {
                 _pending.Remove(field);
                 return;

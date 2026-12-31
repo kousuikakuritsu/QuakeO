@@ -115,12 +115,15 @@ line_50 = true
 [display]
 debug = false
 show_fps = false
+roman_intensity = false
 # Maximum table rows per page including group headers (minimum 2, also limited by window height).
 tsunami_max_rows = 12
 # Seconds per page when the tsunami table spans multiple pages (1-300).
 tsunami_page_seconds = 5.0
 # Scale of the newest earthquake relative to other history rows (0.5-3).
 history_latest_scale = 1.2
+history_show_source = false
+history_center_source = false
 # Earthquake history slide durations in milliseconds. Set either to 0 for an instant change.
 history_slide_in_ms = 200
 history_slide_out_ms = 200
@@ -170,6 +173,15 @@ zoom = 3.0
 earthquake_zoom = 30.0
 # Bias alert cameras toward land with estimated shaking, keeping the epicenter visible.
 prefer_affected_land = true
+show_date_line = false
+date_line_color = "#BDFFFFFF"
+date_line_width = 1.5
+date_line_dashed = true
+show_terminator = false
+# Line color (#RRGGBB or #AARRGGBB), width (0-20) and night opacity (0-1).
+terminator_color = "#80000000"
+terminator_width = 2.0
+night_overlay_opacity = 0.25
 
 [colors]
 ocean = "#071521"

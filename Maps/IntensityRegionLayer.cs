@@ -85,7 +85,10 @@ public sealed partial class IntensityRegionLayer
     public string ForecastSummary { get; private set; }
     internal void ApplySettings(AppSettings settings, bool recalibrate)
     {
+        var formatChanged = _settings.RomanIntensity != settings.RomanIntensity;
         _settings = settings;
+        if (formatChanged && _scale == IntensityRegionScale.ChinaMacroseismic && !_showingObservations && BandCount > 0)
+            ForecastSummary = BuildSummary();
         for (var i = 0; i < _intensityBrushes.Length; i++)
             _intensityBrushes[i].Color = GetOverlayColor(i + 1);
         if (!recalibrate)
@@ -946,9 +949,9 @@ public sealed partial class IntensityRegionLayer
             _ => throw new ArgumentOutOfRangeException(nameof(scale))
         };
 
-    private static string GetBandLabel(int band, IntensityRegionScale scale)
+    private string GetBandLabel(int band, IntensityRegionScale scale)
         => scale == IntensityRegionScale.ChinaMacroseismic
-            ? AppSettings.GetRomanIntensityLabel(band)
+            ? _settings.FormatChinaIntensity(band)
             : band switch
             {
                 1 => "1",

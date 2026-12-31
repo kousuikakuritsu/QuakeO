@@ -84,13 +84,13 @@ public partial class LocalAlertCard : UserControl
         _modifier.IsVisible = shindo && band is >= 5 and <= 8;
         _plus.IsVisible = band is 6 or 8;
         var digit = shindo ? band switch { 5 or 6 => 5, 7 or 8 => 6, 9 => 7, _ => band } : band;
-        var text = digit.ToString(CultureInfo.InvariantCulture);
+        var text = shindo ? digit.ToString(CultureInfo.InvariantCulture) : settings.FormatChinaIntensity(band);
         var glyph = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             new Typeface(FontFamily), 160, ink).BuildGeometry(default);
         _number.Data = glyph;
         _number.Width = glyph is null ? 80 : 104 * glyph.Bounds.Width / glyph.Bounds.Height;
         _number.Margin = IntensityGlyph.Margin(_number.Height, _modifier.IsVisible, text.Length == 2);
-        _number.RenderTransform = digit == 1 && glyph is not null ? IntensityGlyph.CenterStem(glyph, _number.Width) : null;
+        _number.RenderTransform = text == "1" && glyph is not null ? IntensityGlyph.CenterStem(glyph, _number.Width) : null;
         var suffix = _modifier.IsVisible ? _plus.IsVisible ? "+" : "−" : "";
         AutomationProperties.SetName(_badge, $"{_caption.Text} {text}{suffix}");
     }
