@@ -241,13 +241,21 @@ enabled = true
 
 [wolfx]
 enabled = true
+# Earthquake early warnings only. Earthquake information and tsunami reports are independent.
+cenc_eew_enabled = true
+jma_eew_enabled = true
+cwa_eew_enabled = true
+# Accept each regional EEW feed independently of national CENC warnings.
+sc_eew_enabled = true
+cq_eew_enabled = true
+fj_eew_enabled = true
 # Receive JMA tsunami snapshots over this same Wolfx connection.
 jma_tsunami_enabled = true
 # Show forecast-only coasts and details alongside advisories and warnings.
 show_tsunami_forecast = false
 websocket_url = "wss://ws-api.wolfx.jp/all_eew"
 reply_to_heartbeat = true
-# Applies to JMA and CENC WebSocket EEW reports outside replay mode.
+# Applies to all WebSocket EEW reports outside replay mode.
 validate_alert_time = true
 # Outside replay, limit validated EEW reports and initial earthquake information by age.
 max_alert_age_seconds = 300.0

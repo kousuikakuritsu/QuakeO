@@ -170,7 +170,7 @@ public partial class MainWindow
             ConfigureCameraPanels();
         if (field.Section == "wolfx")
             _wolfxClient?.UpdateReceiveOptions(settings.WolfxReplyToHeartbeat, settings.WolfxMaxAlertAgeSeconds,
-                settings.WolfxValidateAlertTime);
+                settings.WolfxValidateAlertTime, settings.EewSources);
         if (old.Fullscreen != settings.Fullscreen)
         {
             WindowDecorations = settings.Fullscreen ? WindowDecorations.None : WindowDecorations.Full;

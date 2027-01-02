@@ -215,6 +215,12 @@ internal sealed record Setting(string Id, string Label, string Hint = "", double
         ]),
         (Strings.Group_Sources, [
             new("wolfx.enabled", Strings.Setting_wolfx_enabled, Strings.Setting_wolfx_enabledHint, Restart: true),
+            new("wolfx.cenc_eew_enabled", Strings.Setting_wolfx_cenc_eew_enabled, Strings.Setting_wolfx_cenc_eew_enabledHint),
+            new("wolfx.jma_eew_enabled", Strings.Setting_wolfx_jma_eew_enabled, Strings.Setting_wolfx_jma_eew_enabledHint),
+            new("wolfx.cwa_eew_enabled", Strings.Setting_wolfx_cwa_eew_enabled),
+            new("wolfx.sc_eew_enabled", Strings.Setting_wolfx_sc_eew_enabled),
+            new("wolfx.cq_eew_enabled", Strings.Setting_wolfx_cq_eew_enabled),
+            new("wolfx.fj_eew_enabled", Strings.Setting_wolfx_fj_eew_enabled),
             new("jma_flash.enabled", Strings.Setting_jma_flash_enabled, Restart: true),
             new("kyoshin_monitor.enabled", Strings.Setting_kyoshin_monitor_enabled, Restart: true),
             new("kyoshin_monitor.style", Strings.Setting_kyoshin_monitor_style,

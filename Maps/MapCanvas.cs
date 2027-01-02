@@ -63,6 +63,13 @@ public sealed class MapCanvas : Control, IDisposable
         _displayTime = now;
         if (midnightMoved || _settings.ShowTerminator && _terminator?.NeedsRedraw(now) == true)
             InvalidateVisual();
+        else if (_revealSources)
+            foreach (var front in _hiddenTsunamis)
+                if (front.NeedsRedraw(now))
+                {
+                    InvalidateVisual();
+                    break;
+                }
     }
 
     internal LocalSite? Site { get; private set; }
@@ -85,8 +92,10 @@ public sealed class MapCanvas : Control, IDisposable
     private KyoshinLayer _kyoshin;
     private KyoshinLayer? _mainlandStations;
     private WavePathState[] _hiddenSources = [];
+    private VirtualTsunamiFront[] _hiddenTsunamis = [];
     private bool _revealSources;
     private bool ShowSourceWaves => _revealSources && _hiddenSources.Length != 0;
+    private bool PreviewingSource => _revealSources && (_hiddenSources.Length != 0 || _hiddenTsunamis.Length != 0);
     private static readonly SolidColorBrush SourceWave = new(Color.Parse("#D8DFE5"));
     internal IReadOnlyList<IntensityRegionLayer> IntensityLayers => _intensityLayers;
     private readonly DispatcherTimer _tsunamiWake = new();
@@ -741,6 +750,8 @@ public sealed class MapCanvas : Control, IDisposable
         _estimateBlink.Stop();
         ReleaseBackground();
         _waveGradients.Dispose();
+        foreach (var front in _hiddenTsunamis)
+            front.ReleaseDrawing();
         _tsunamiLayer?.Dispose();
         _tileCache?.Dispose();
     }
@@ -775,6 +786,9 @@ public sealed class MapCanvas : Control, IDisposable
         }
 
         var now = EventClock.GetUtcNow();
+        if (_revealSources)
+            foreach (var front in _hiddenTsunamis)
+                front.Prepare(now);
         var view = _pickView ?? SourceView(now);
         var zoomLevel = Math.Clamp(
             Math.Log2(Bounds.Width * (view?.Zoom ?? _zoom) / VectorTileCache.TileSize),
@@ -822,6 +836,10 @@ public sealed class MapCanvas : Control, IDisposable
         if (ShowSourceWaves)
             foreach (var state in _hiddenSources)
                 DrawWave(context, state, now, viewportAngularRadius, reveal: true);
+        if (_revealSources)
+            foreach (var front in _hiddenTsunamis)
+                front.Draw(context, Bounds.Size, _renderCenterWorldX / worldPixelSize,
+                    _renderCenterWorldY / worldPixelSize, worldPixelSize * _renderTileScale);
 
         foreach (var earthquake in _earthquakes)
         {
@@ -1134,7 +1152,7 @@ public sealed class MapCanvas : Control, IDisposable
 
     private void DrawBackground(DrawingContext context)
     {
-        var moving = !ShowSourceWaves && _pickView is null && _cameraTransition is not null;
+        var moving = !PreviewingSource && _pickView is null && _cameraTransition is not null;
         var view = new TileView(_renderZoom, _renderTileScale, _renderCenterWorldX, _renderCenterWorldY);
         var idle = !moving && _earthquakes.Length == 0 && _informationEstimate is null &&
                    _observations is not { Count: > 0 };
@@ -1211,7 +1229,7 @@ public sealed class MapCanvas : Control, IDisposable
             }
         }
 
-        if (!ShowSourceWaves && _pickView is null && _pendingSnapshot is null && !moving && _upcomingEarthquake is { } upcoming)
+        if (!PreviewingSource && _pickView is null && _pendingSnapshot is null && !moving && _upcomingEarthquake is { } upcoming)
         {
             PrepareNextSnapshot(upcoming, view, center, scale, dpi);
         }
@@ -1534,8 +1552,16 @@ public sealed class MapCanvas : Control, IDisposable
     // or tsunami camera continues to follow its own timeline while Space is held.
     private (double X, double Y, double Zoom)? SourceView(DateTimeOffset now)
     {
-        if (!ShowSourceWaves)
+        if (!_revealSources)
             return null;
+        if (_hiddenSources.Length == 0)
+        {
+            // Seismic waves usually retire long before the tsunami reaches Japan.
+            for (var i = _hiddenTsunamis.Length - 1; i >= 0; i--)
+                if (_hiddenTsunamis[i].View(Bounds.Size) is { } view)
+                    return view;
+            return null;
+        }
         var source = _hiddenSources[^1].Earthquake;
         var age = Math.Max(0, (now - source.OriginTimeUtc).TotalSeconds);
         var (lat, lon, zoom) = EarthquakeTarget(source, age, null, _centerLongitude);
@@ -1553,6 +1579,16 @@ public sealed class MapCanvas : Control, IDisposable
     internal void SetHiddenSources(IEnumerable<Earthquake> sources)
     {
         _hiddenSources = sources.SelectMany(q => new[] { new WavePathState(q, true), new WavePathState(q, false) }).ToArray();
+        if (_revealSources)
+            InvalidateVisual();
+    }
+
+    internal void SetHiddenTsunamis(VirtualTsunamiFront[] fronts)
+    {
+        foreach (var old in _hiddenTsunamis)
+            if (!fronts.Contains(old))
+                old.ReleaseDrawing();
+        _hiddenTsunamis = fronts;
         if (_revealSources)
             InvalidateVisual();
     }

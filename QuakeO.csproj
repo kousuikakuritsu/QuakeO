@@ -3,7 +3,7 @@
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
         <TargetFramework>net11.0</TargetFramework>
-        <Version>1.2.2</Version>
+        <Version>1.2.3</Version>
         <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
@@ -67,8 +67,10 @@
         <AvaloniaResource Include="Fonts/*.otf" />
         <None Update="Fonts/*-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <EmbeddedResource Include="Localization/JapanPlaces.ja.json" LogicalName="QuakeO.JapanPlaces.ja.json" WithCulture="false" />
+        <EmbeddedResource Include="Localization/JapanDivisions.ja.json" LogicalName="QuakeO.JapanDivisions.ja.json" WithCulture="false" />
         <EmbeddedResource Include="Localization/JapanPlaces.en.json" LogicalName="QuakeO.JapanPlaces.en.json" WithCulture="false" />
         <EmbeddedResource Include="Localization/ChinaCounties.en.json" LogicalName="QuakeO.ChinaCounties.en.json" WithCulture="false" />
+        <EmbeddedResource Include="Localization/ChinaDivisions.zh.json" LogicalName="QuakeO.ChinaDivisions.zh.json" WithCulture="false" />
         <None Update="ThirdParty/Novolis/*.txt;ThirdParty/Novolis/*.md;Localization/JapanPlaces.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <EmbeddedResource Include="Data/travel-times.bin" LogicalName="QuakeO.TravelTimes" />
         <None Update="config.toml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />

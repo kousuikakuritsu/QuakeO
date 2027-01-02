@@ -9,6 +9,22 @@ namespace QuakeO.Configuration;
 
 internal enum StationStyle { Mix, Nied, Srev }
 internal enum RunMode { Normal, Replay, Fictional }
+internal sealed record EewSourceSettings(
+    bool Cenc = true, bool Jma = true, bool Cwa = true,
+    bool Sichuan = true, bool Chongqing = true, bool Fujian = true)
+{
+    internal bool Accepts(EarthquakeSource source) => source switch
+    {
+        EarthquakeSource.Cenc => Cenc,
+        EarthquakeSource.Jma => Jma,
+        EarthquakeSource.Cwa => Cwa,
+        EarthquakeSource.Sichuan => Sichuan,
+        EarthquakeSource.Chongqing => Chongqing,
+        EarthquakeSource.Fujian => Fujian,
+        _ => true
+    };
+}
+
 internal sealed record NhkTickerSettings(bool JmaEnabled = true, double PageSeconds = 4, int MinimumBand = 3,
     int PlayCount = 1, int MinimumIntensity = 5, bool CencEnabled = true)
 {
@@ -110,6 +126,7 @@ public sealed class AppSettings
     public int ChinaMinimumIntensity { get; private init; } = 2;
     private Color Intensity1 { get; init; } = Color.Parse("#9F9F9F");
     private Color Intensity3 { get; init; } = Color.Parse("#5FCFFF");
+    internal EewSourceSettings EewSources { get; private init; } = new();
     public bool WolfxEnabled { get; private init; } = true;
     public bool JmaTsunamiEnabled { get; private init; } = true;
     public bool ShowTsunamiForecast { get; private init; }
@@ -383,6 +400,13 @@ public sealed class AppSettings
             Intensity1 = GetColor(colors, "china_intensity_1", "#9F9F9F"),
             Intensity3 = GetColor(colors, "china_intensity_3", "#5FCFFF"),
             WolfxEnabled = mode != RunMode.Fictional && GetBool(wolfx, "enabled", true),
+            EewSources = new EewSourceSettings(
+                GetBool(wolfx, "cenc_eew_enabled", true),
+                GetBool(wolfx, "jma_eew_enabled", true),
+                GetBool(wolfx, "cwa_eew_enabled", true),
+                GetBool(wolfx, "sc_eew_enabled", true),
+                GetBool(wolfx, "cq_eew_enabled", true),
+                GetBool(wolfx, "fj_eew_enabled", true)),
             JmaTsunamiEnabled = mode != RunMode.Fictional && GetBool(wolfx, "jma_tsunami_enabled", true),
             ShowTsunamiForecast = GetBool(wolfx, "show_tsunami_forecast", false),
             TsunamiFlash = new TsunamiFlash(
@@ -818,13 +842,21 @@ public sealed class AppSettings
 
         [wolfx]
         enabled = true
+        # Earthquake early warnings only. Earthquake information and tsunami reports are independent.
+        cenc_eew_enabled = true
+        jma_eew_enabled = true
+        cwa_eew_enabled = true
+        # Accept each regional EEW feed independently of national CENC warnings.
+        sc_eew_enabled = true
+        cq_eew_enabled = true
+        fj_eew_enabled = true
         # Receive JMA tsunami snapshots over this same Wolfx connection.
         jma_tsunami_enabled = true
         # Show forecast-only coasts and details alongside advisories and warnings.
         show_tsunami_forecast = false
         websocket_url = "wss://ws-api.wolfx.jp/all_eew"
         reply_to_heartbeat = false
-        # Applies to JMA and CENC WebSocket EEW reports outside replay mode.
+        # Applies to all WebSocket EEW reports outside replay mode.
         validate_alert_time = true
         # Outside replay, limit validated EEW reports and initial earthquake information by age.
         max_alert_age_seconds = 300.0

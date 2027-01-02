@@ -43,6 +43,9 @@
   <data name="CencEvent" xml:space="preserve"><value>中国地震台网地震信息</value></data>
   <data name="CencMissingTime" xml:space="preserve"><value>忽略缺少有效发报时间的 CENC 预警报文</value></data>
   <data name="CencReviewed" xml:space="preserve"><value>正式报告</value></data>
+  <data name="SichuanSource" xml:space="preserve"><value>四川省地震局</value></data>
+  <data name="ChongqingSource" xml:space="preserve"><value>重庆市地震局</value></data>
+  <data name="FujianSource" xml:space="preserve"><value>福建省地震局</value></data>
   <data name="CencSource" xml:space="preserve"><value>CENC</value></data>
   <data name="CwaReport" xml:space="preserve"><value>地震報告</value></data>
   <data name="MaxShindo" xml:space="preserve"><value>最大震度</value></data>
@@ -54,6 +57,14 @@
   <data name="CheckNetwork" xml:space="preserve"><value>1. 检查网络连接，确认推送服务已启动。</value></data>
   <data name="CheckProxy" xml:space="preserve"><value>3. 检查代理和防火墙是否允许连接该服务。</value></data>
   <data name="ChinaCounties" xml:space="preserve"><value>中国县级地图</value></data>
+  <data name="CountyXishaZhongsha" xml:space="preserve"><value>西沙群岛、中沙群岛</value></data>
+  <data name="CountySanyaWestIsland" xml:space="preserve"><value>三亚西岛</value></data>
+  <data name="CountyYongxing" xml:space="preserve"><value>永兴岛</value></data>
+  <data name="CountyNansha" xml:space="preserve"><value>南沙群岛</value></data>
+  <data name="CountyQizhou" xml:space="preserve"><value>七洲列岛</value></data>
+  <data name="CountyTaiwan" xml:space="preserve"><value>台湾省</value></data>
+  <data name="CountyHaixiDirect" xml:space="preserve"><value>海西州直辖地区</value></data>
+  <data name="CountyKaifengCombined" xml:space="preserve"><value>开封市鼓楼区、顺河回族区</value></data>
   <data name="ChinaForecast" xml:space="preserve"><value>县级预计烈度</value></data>
   <data name="Choice5Strong" xml:space="preserve"><value>5 强</value></data>
   <data name="Choice5Weak" xml:space="preserve"><value>5 弱</value></data>
@@ -347,7 +358,7 @@
   <data name="Setting_display_history_slide_in_msHint" xml:space="preserve"><value>毫秒，0 表示立即显示</value></data>
   <data name="Setting_display_history_slide_out_ms" xml:space="preserve"><value>信息栏滑出时长</value></data>
   <data name="Setting_display_history_slide_out_msHint" xml:space="preserve"><value>毫秒，0 表示立即隐藏</value></data>
-  <data name="Setting_display_show_cenc_source" xml:space="preserve"><value>显示 CENC 来源标签</value></data>
+  <data name="Setting_display_show_cenc_source" xml:space="preserve"><value>显示 CENC 和地方地震局来源标签</value></data>
   <data name="Setting_display_show_cwa_source" xml:space="preserve"><value>显示 CWA 来源标签</value></data>
   <data name="Setting_display_show_fps" xml:space="preserve"><value>显示帧率</value></data>
   <data name="RomanIntensity" xml:space="preserve"><value>烈度使用罗马数字</value></data>
@@ -471,12 +482,20 @@
   <data name="Setting_tsunami_flash_on_msHint" xml:space="preserve"><value>毫秒</value></data>
   <data name="Setting_wave_zoom_out_distance_km" xml:space="preserve"><value>波圈缩放参考距离</value></data>
   <data name="Setting_wave_zoom_out_distance_kmHint" xml:space="preserve"><value>千米</value></data>
+  <data name="Setting_wolfx_cenc_eew_enabled" xml:space="preserve"><value>接收中国地震台网（CENC）地震预警</value></data>
+  <data name="Setting_wolfx_cenc_eew_enabledHint" xml:space="preserve"><value>不影响地方地震局预警和 CENC 地震信息。</value></data>
+  <data name="Setting_wolfx_jma_eew_enabled" xml:space="preserve"><value>接收日本气象厅（JMA）紧急地震速报</value></data>
+  <data name="Setting_wolfx_jma_eew_enabledHint" xml:space="preserve"><value>不影响 JMA 地震信息、震度速報和海啸信息。</value></data>
+  <data name="Setting_wolfx_cwa_eew_enabled" xml:space="preserve"><value>接收台湾中央气象署（CWA）地震预警</value></data>
+  <data name="Setting_wolfx_sc_eew_enabled" xml:space="preserve"><value>接收四川省地震局预警</value></data>
+  <data name="Setting_wolfx_cq_eew_enabled" xml:space="preserve"><value>接收重庆市地震局预警</value></data>
+  <data name="Setting_wolfx_fj_eew_enabled" xml:space="preserve"><value>接收福建省地震局预警</value></data>
   <data name="Setting_wolfx_enabled" xml:space="preserve"><value>连接 Wolfx</value></data>
   <data name="Setting_wolfx_enabledHint" xml:space="preserve"><value>关闭后无法接收该来源的预警和地震信息</value></data>
   <data name="Setting_wolfx_jma_tsunami_enabled" xml:space="preserve"><value>接收 JMA 海啸信息</value></data>
   <data name="Setting_wolfx_jma_tsunami_enabledHint" xml:space="preserve"><value>通过 Wolfx 推送</value></data>
   <data name="Setting_wolfx_max_alert_age_seconds" xml:space="preserve"><value>推送最大有效时长</value></data>
-  <data name="Setting_wolfx_max_alert_age_secondsHint" xml:space="preserve"><value>秒。过短可能过滤有效预警，过长可能接收旧报。</value></data>
+  <data name="Setting_wolfx_max_alert_age_secondsHint" xml:space="preserve"><value>秒。地方地震局预警同时校验发震时间，防止旧事件重新推送。过短可能过滤有效预警。</value></data>
   <data name="RunModeLabel" xml:space="preserve"><value>运行模式</value></data>
   <data name="RunModeHint" xml:space="preserve"><value>重启后生效。回放使用 Wolfx 推送时间，关闭时间校验和其他实时数据源。架空模式不接收真实预警，地震和海啸信息均为模拟。Edge TTS 和自定义网络语音服务仍可联网合成语音。</value></data>
   <data name="NormalMode" xml:space="preserve"><value>正常</value></data>

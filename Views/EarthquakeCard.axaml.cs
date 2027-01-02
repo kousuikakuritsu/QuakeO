@@ -84,10 +84,14 @@ public partial class EarthquakeCard : UserControl
     internal void ShowAlert(AppSettings settings, Earthquake quake, (IntensityRegionScale Scale, int Band)? simulation)
     {
         var jp = quake.Source == EarthquakeSource.Jma;
-        var headline = quake.Source == EarthquakeSource.Cwa ? Strings.CwaAlertTitle
-            : quake.Source == EarthquakeSource.Cenc ? Strings.CencAlertTitle : jp
-            ? quake.IsWarning ? Strings.JapanWarning : Strings.JapanAdvisory
-            : quake.IsWarning ? Strings.Warning : Strings.Advisory;
+        var headline = quake.Source switch
+        {
+            EarthquakeSource.Cwa => Strings.CwaAlertTitle,
+            EarthquakeSource.Jma => quake.IsWarning ? Strings.JapanWarning : Strings.JapanAdvisory,
+            EarthquakeSource.Cenc or EarthquakeSource.Sichuan or EarthquakeSource.Chongqing or
+                EarthquakeSource.Fujian => Strings.CencAlertTitle,
+            _ => quake.IsWarning ? Strings.Warning : Strings.Advisory
+        };
         var report = quake.IsFinal
             ? jp ? Strings.JapanFinal : Strings.FinalReport
             : quake.Serial is int serial ? string.Format(jp ? Strings.JapanSerial : Strings.SerialReport, serial) : "";
@@ -161,11 +165,11 @@ public partial class EarthquakeCard : UserControl
             EarthquakeSource.Jma when settings.Fictional => Strings.FictionalJma,
             EarthquakeSource.Cenc when settings.Fictional => Strings.FictionalCenc,
             EarthquakeSource.Cwa when settings.Fictional => Strings.FictionalCwa,
-            EarthquakeSource.Jma => settings.ShowJmaSource ? Strings.JmaSource : "",
-            EarthquakeSource.Cenc => settings.ShowCencSource ? Strings.CencSource : "",
-            EarthquakeSource.Cwa => settings.ShowCwaSource ? Strings.CwaSource : "",
-            EarthquakeSource.Simulation => Strings.SimulationBadge,
-            _ => Strings.UnknownSource
+            EarthquakeSource.Jma when !settings.ShowJmaSource => "",
+            EarthquakeSource.Cwa when !settings.ShowCwaSource => "",
+            EarthquakeSource.Cenc or EarthquakeSource.Sichuan or EarthquakeSource.Chongqing or
+                EarthquakeSource.Fujian when !settings.ShowCencSource => "",
+            _ => source.Label()
         };
         SourceBadge.IsVisible = !string.IsNullOrEmpty(SourceName.Text) && (_historyBadge is null || settings.HistoryShowSource);
         if (_historyBadge is { } badge)

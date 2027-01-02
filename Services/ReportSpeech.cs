@@ -5,7 +5,7 @@ namespace QuakeO.Services;
 
 internal static class ReportSpeech
 {
-    // Offline pinyin readings generated from xian_quanguo names with pypinyin 0.56.0.
+    // Offline English readings for counties and their parent divisions.
     private static readonly Lazy<Dictionary<string, string>> CountyReadings = new(() =>
     {
         using var stream = typeof(ReportSpeech).Assembly.GetManifestResourceStream("QuakeO.ChinaCounties.en.json")!;
@@ -69,14 +69,13 @@ internal static class ReportSpeech
     internal static IEnumerable<string> Counties(IReadOnlyDictionary<string, byte> bands,
         IReadOnlyDictionary<string, string> names, int minimum, string language, bool simulated, bool kana = false)
     {
-        var areas = bands.Where(p => p.Value >= minimum && p.Value <= 12 && names.ContainsKey(p.Key))
-            .OrderByDescending(p => p.Value).DistinctBy(p => (p.Value, names[p.Key]));
-        foreach (var group in areas.GroupBy(p => p.Value))
+        var groups = CencIntensityAreas.Group(bands, names, minimum)
+            .GroupBy(a => a.Band).OrderByDescending(g => g.Key);
+        foreach (var group in groups)
         {
             foreach (var batch in group.Chunk(12))
             {
-                var places = string.Join(language == "en" ? ", " : "、", batch.Select(p =>
-                    language == "en" ? CountyReadings.Value.GetValueOrDefault(names[p.Key], names[p.Key]) : names[p.Key]));
+                var places = string.Join(language == "en" ? ", " : "、", batch.Select(PlaceName));
                 var text = language switch
                 {
                     "en" => $"Estimated intensity {group.Key}. {places}.",
@@ -86,6 +85,15 @@ internal static class ReportSpeech
                 };
                 yield return simulated ? Simulation(text, language, kana) : text;
             }
+        }
+
+        string PlaceName(CencIntensityAreas.Area area)
+        {
+            if (language != "en")
+                return area.DisplayName;
+            var readings = CountyReadings.Value;
+            var name = readings.GetValueOrDefault(area.Name, area.Name);
+            return area.Parent is { } parent ? $"{name} in {readings.GetValueOrDefault(parent, parent)}" : name;
         }
     }
 
@@ -138,16 +146,14 @@ internal static class ReportSpeech
     internal static IEnumerable<string> Areas(IReadOnlyDictionary<string, byte> bands,
         IReadOnlyDictionary<string, string> mapNames, string language, int minimum = 3, bool kana = false)
     {
-        var areas = bands.Where(p => p.Value >= minimum && p.Value <= 9)
-            .Select(p => (Band: p.Value, Name: JmaObservations.AreaName(bands, p.Key) ?? mapNames.GetValueOrDefault(p.Key)))
-            .Where(p => !string.IsNullOrWhiteSpace(p.Name))
+        var areas = JmaIntensityAreas.Group(bands, mapNames, minimum)
             .OrderByDescending(p => p.Band).DistinctBy(p => p.Name);
         foreach (var group in areas.GroupBy(p => p.Band))
         {
             var level = Shindo.Labels[group.Key].Replace("-", "弱").Replace("+", language == "zh" ? "强" : "強");
             foreach (var batch in group.Chunk(12))
             {
-                var names = string.Join(language == "en" ? ", " : "、", batch.Select(p => Place(p.Name!, language, kana)));
+                var names = string.Join(language == "en" ? ", " : "、", batch.Select(p => Place(p.Name, language, kana)));
                 yield return language == "en" ? $"Seismic intensity {EnglishBands[group.Key]}. {names}."
                     : language == "ja" && kana ? $"しんど{JapaneseBands[group.Key]}、{names}。"
                     : $"震度{level}、{names}。";

@@ -7,10 +7,11 @@ namespace QuakeO.Services;
 // location estimates only through the tasks polled here, never via posted alerts.
 internal sealed class VirtualEarthquakes
 {
-    private sealed class Scenario(Earthquake source, Task<VirtualNetwork>? japan, Task<VirtualNetwork>? china,
-        Task<VirtualNetwork>? taiwan)
+    private sealed class Scenario(Earthquake source, string japanId, Task<VirtualNetwork>? japan,
+        Task<VirtualNetwork>? china, Task<VirtualNetwork>? taiwan)
     {
         internal readonly Earthquake Source = source;
+        internal readonly string JapanId = japanId;
         internal Task<VirtualNetwork>? Japan = japan;
         internal Task<VirtualNetwork>? China = china;
         internal Task<VirtualNetwork>? Taiwan = taiwan;
@@ -46,6 +47,7 @@ internal sealed class VirtualEarthquakes
         _publish = publish;
         _showMainlandStations = showMainlandStations;
         Tsunamis = new VirtualTsunamis(map.CreateVirtualOcean());
+        Tsunamis.FrontsChanged += map.SetHiddenTsunamis;
         Tsunamis.Failed += error => Failed?.Invoke(error);
         _sites = KyoshinMonitor.LoadReference().Where(p => p is [>= -90 and <= 90, >= -180 and <= 180])
             .Select(p => new KyoshinStation(p[0], p[1])).Distinct().ToArray();
@@ -58,7 +60,8 @@ internal sealed class VirtualEarthquakes
     {
         var id = ++_sequence;
         string EventId(IntensityRegionScale scale) => $"SIM:{scale}:{id}";
-        Tsunamis.Add(source with { EventId = EventId(IntensityRegionScale.JapanShindo) });
+        var japanId = EventId(IntensityRegionScale.JapanShindo);
+        Tsunamis.Begin(japanId, source);
         var token = (_stop ??= new CancellationTokenSource()).Token;
         Task<VirtualNetwork>? Observe(IntensityRegionScale scale)
         {
@@ -73,14 +76,13 @@ internal sealed class VirtualEarthquakes
                 return network;
             }, token);
         }
-        _events.Add(new Scenario(source, Observe(IntensityRegionScale.JapanShindo),
+        _events.Add(new Scenario(source, japanId, Observe(IntensityRegionScale.JapanShindo),
             Observe(IntensityRegionScale.ChinaMacroseismic), Observe(IntensityRegionScale.TaiwanCwa)));
         _map.SetHiddenSources(_events.Select(x => x.Source));
     }
 
     internal void Advance(DateTimeOffset now)
     {
-        Tsunamis.Advance(now);
         // A quiet station network may still owe a five-minute bulletin.
         // Do not keep its wave circles or station frame updates alive.
         for (var i = _pendingReports.Count - 1; i >= 0; i--)
@@ -88,10 +90,11 @@ internal sealed class VirtualEarthquakes
             var network = _pendingReports[i];
             Report(network, now);
             if (!network.AwaitingReport)
+            {
+                Tsunamis.Finish(network.EventId);
                 _pendingReports.RemoveAt(i);
+            }
         }
-        if (_events.Count == 0)
-            return;
         var changed = false;
         for (var i = _events.Count - 1; i >= 0; i--)
         {
@@ -108,6 +111,8 @@ internal sealed class VirtualEarthquakes
             {
                 if (entry.Jma is { AwaitingReport: true } japan)
                     _pendingReports.Add(japan);
+                else
+                    Tsunamis.Finish(entry.JapanId);
                 if (entry.Cenc is { AwaitingReport: true } china)
                     _pendingReports.Add(china);
                 if (entry.Cwa is { AwaitingReport: true } taiwan)
@@ -116,6 +121,10 @@ internal sealed class VirtualEarthquakes
                 changed = true;
             }
         }
+        // Apply every seismic revision on this tick before publishing a coast snapshot.
+        Tsunamis.Advance(now);
+        if (_events.Count == 0 && !changed)
+            return;
         if (changed)
             _map.SetHiddenSources(_events.Select(x => x.Source));
         if (changed || now >= _nextFrame)
@@ -137,6 +146,8 @@ internal sealed class VirtualEarthquakes
         if (!completed.IsCompletedSuccessfully)
             return;
         network = completed.Result;
+        if (network.RequiresEewForTsunamiForecast)
+            Tsunamis.RequireEewForForecast(network.EventId);
     }
 
     private void Report(VirtualNetwork? network, DateTimeOffset now)
@@ -159,13 +170,20 @@ internal sealed class VirtualEarthquakes
         }
         if (result is not null)
         {
+            if (result.Source == EarthquakeSource.Jma)
+                Tsunamis.Accept(result);
             _publish(result);
             if (result is { Source: EarthquakeSource.Cenc, EventId: { } id } &&
                 _mainlandAlerts.TryAdd(id, network) && _showMainlandStations)
                 RebuildMainlandStations(now);
         }
         if (info is not null)
+        {
+            if (info.Source == EarthquakeSource.Jma && !info.IsJmaFlash &&
+                info.CreateIntensityEstimate() is { } measured)
+                Tsunamis.Accept(measured, measured: true);
             Information?.Invoke(info);
+        }
     }
 
     private void DrawFrame(DateTimeOffset now)

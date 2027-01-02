@@ -66,10 +66,16 @@ public static class TopoJsonSeismicRegionLoader
                 ? nameElement.GetString() ?? code
                 : code;
 
+            // Offshore fragments may precede the named mainland polygon.
             if (!regions.TryGetValue(code, out var region))
             {
                 region = (name, [], []);
                 regions.Add(code, region);
+            }
+            else if (region.Name == code && name != code && !string.IsNullOrWhiteSpace(name))
+            {
+                region.Name = name;
+                regions[code] = region;
             }
 
             var city = CityCode(code);
@@ -94,8 +100,8 @@ public static class TopoJsonSeismicRegionLoader
 
         var result = regions
             .Where(item => item.Value.Polygons.Count > 0)
-            .Select(item => new SeismicRegion(item.Key, item.Value.Name, item.Value.Polygons)
-                { CityEdges = item.Value.CityEdges })
+            .Select(item => new SeismicRegion(item.Key, DisplayName(item.Key, item.Value.Name), item.Value.Polygons)
+            { CityEdges = item.Value.CityEdges })
             .ToArray();
         if (result.Length == 0)
         {
@@ -103,6 +109,23 @@ public static class TopoJsonSeismicRegionLoader
         }
 
         return result;
+
+        // Keep the map keys intact for forecasts, station readings and aggregation.
+        // In the bundled topology 460000 is one offshore feature at 111.27 E,
+        // 19.98 N. Only the ticker's province aggregation should say 海南省.
+        string DisplayName(string code, string name) => (code, name) switch
+        {
+            ("xisha_", "xisha_") => Strings.CountyXishaZhongsha,
+            ("nansha", "nansha") => Strings.CountyNansha,
+            ("460000", "460000") => Strings.CountyQizhou,
+            ("460200", "三亚市") when regions.ContainsKey("460202") => Strings.CountySanyaWestIsland,
+            ("460300", "三沙市") when regions.ContainsKey("xisha_") => Strings.CountyYongxing,
+            ("710000", "710000") => Strings.CountyTaiwan,
+            ("632899", "自治州直辖") => Strings.CountyHaixiDirect,
+            // Both Kaifeng districts share a single feature in the aligned map.
+            ("410204", "鼓楼区" or "顺河回族区") when !regions.ContainsKey("410203") => Strings.CountyKaifengCombined,
+            _ => name
+        };
     }
 
     private static (double X, double Y) ReadPair(JsonElement parent, string propertyName)

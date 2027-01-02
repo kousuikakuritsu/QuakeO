@@ -5,7 +5,44 @@ namespace QuakeO.Services;
 
 // Only measurements available at issue time cross this boundary. In particular
 // the locator has no access to the source coordinates, depth, time or magnitude.
-internal readonly record struct VirtualPick(KyoshinStation Site, DateTimeOffset P, DateTimeOffset? S, double LogPgv);
+internal readonly record struct VirtualPick(KyoshinStation Site, DateTimeOffset P, DateTimeOffset? S, double LogPgv,
+    double? PhaseAge = null, double LogP = 0)
+{
+    // Translate a partial record into the velocity proxy used by the inverse
+    // model. No future phase, final magnitude or peak time enters this estimate.
+    internal double EstimatePgv(double range, RegionalMotionFit? fit)
+    {
+        if (PhaseAge is not { } age)
+            return LogPgv;
+        var share = 0.129 * Math.Pow(Math.Clamp(range, 10, 300) / 50, 0.43);
+        // Only the inferred range is known here. Use the regional reference
+        // at M5.5, never the hidden event's magnitude or final waveform.
+        var weight = fit?.RangeWeight(range) ?? 0;
+        var prior = share;
+        if (weight > 0 && fit is not null)
+            share = Math.Exp((1 - weight) * Math.Log(prior) +
+                             weight * fit.Share.Predict(0, RegionalMotionFit.LogRange(range)));
+        if (S is null)
+        {
+            var gap = Math.Max(1, 1.6 + 0.12 * range);
+            var fraction = age / gap;
+            var gain = Math.Min(180, 0.48 / (prior * VirtualMotion.PEnvelope(fraction)));
+            if (weight > 0)
+            {
+                // Partial P windows are particularly sensitive to pick errors.
+                // Blend in log space to avoid overcorrecting the first samples.
+                var local = Math.Min(180, 0.48 / (share * VirtualMotion.PEnvelope(fraction, fit, weight)));
+                gain = Math.Sqrt(gain * local);
+            }
+            // Limit amplification of the trigger sample and poorly located offshore picks.
+            return LogPgv + Math.Log10(gain / Math.Max(1, range / 100));
+        }
+        // Carry the P estimate through S onset, yielding to the accumulating
+        // velocity peak. Limit extrapolation as more S motion is measured.
+        var proxy = LogP + Math.Log10(0.82 / share) - age / 40;
+        return Math.Max(LogPgv, proxy);
+    }
+}
 
 internal static class VirtualLocator
 {
@@ -18,12 +55,6 @@ internal static class VirtualLocator
             return null;
 
         var first = picks[0];
-        // Bound work for very large events, retaining both early and distant observations.
-        if (picks.Length > 48)
-        {
-            var all = picks;
-            picks = [.. all.Take(12), .. Enumerable.Range(1, 36).Select(i => all[11 + i * (all.Length - 12) / 36])];
-        }
         var measurements = picks.Select(p => (p.Site, P: (p.P - first.P).TotalSeconds,
             S: (p.S - first.P)?.TotalSeconds)).ToArray();
         var sCount = picks.Count(p => p.S.HasValue);
@@ -91,9 +122,9 @@ internal static class VirtualLocator
                                 if (x == 0 && y == 0 && z == 0)
                                     continue;
                                 var lat = start.Lat + y * step / 111.2;
-                                var lon = start.Lon + x * dx;
+                                var lon = Math.IEEERemainder(start.Lon + x * dx, 360);
                                 var depth = start.Depth + z * step;
-                                if (lat is < -85 or > 85 || lon is < -180 or > 180 || depth < 0)
+                                if (lat is < -85 or > 85 || depth < 0)
                                     continue;
                                 var candidate = Evaluate(lat, lon, depth);
                                 if (candidate.Error < fit.Error)
@@ -131,13 +162,21 @@ internal static class VirtualLocator
 
         // Invert the forward PGV relation by bisection against the median station
         // residual. It includes finite-source and site corrections from settings.
+        // Use P timings for location, but once several S traces are available,
+        // newly triggered P proxies should not dilute the measured amplitudes.
+        if (sCount >= 4)
+            picks = picks.Where(p => p.S.HasValue).ToArray();
         var distances = picks.Select(p => MapCanvas.DistanceKm(lat0, lon0, p.Site.Latitude, p.Site.Longitude)).ToArray();
+        var regionalFit = RegionalMotionFit.For(layer.Scale);
+        var velocities = new double[picks.Length];
+        for (var i = 0; i < picks.Length; i++)
+            velocities[i] = picks[i].EstimatePgv(Math.Sqrt(distances[i] * distances[i] + estimate.DepthKm * estimate.DepthKm), regionalFit);
         var residuals = new double[picks.Length];
         double MedianResidual(double magnitude)
         {
             var model = layer.PrepareAttenuation(estimate with { Magnitude = magnitude });
             for (var j = 0; j < picks.Length; j++)
-                residuals[j] = model.LogPgv(distances[j]) - picks[j].LogPgv;
+                residuals[j] = model.LogPgv(distances[j]) - velocities[j];
             Array.Sort(residuals);
             return residuals[picks.Length / 2];
         }

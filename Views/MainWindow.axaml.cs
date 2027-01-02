@@ -109,7 +109,7 @@ public partial class MainWindow : Window
                 return TickerTsunami.FromReport(info, _tsunami, now);
             if (_virtual?.Tsunamis.IsUnresolved(info.EventId) == true)
                 return null;
-            return _virtual?.Tsunamis.LevelFor(info.EventId, now) is { } level
+            return _virtual?.Tsunamis.LevelFor(info.EventId) is { } level
                 ? TickerTsunami.FromLevel(level) : Strings.TickerNoTsunami;
         };
         History.ApplySettings(settings);
@@ -815,7 +815,8 @@ public partial class MainWindow : Window
                         ? report => Dispatcher.UIThread.Post(() => ReceiveTsunami(report))
                         : null,
                     entries => PostHistory(entries, preview: false),
-                    historyCacheDirectory: _settings.CacheRoot);
+                    historyCacheDirectory: _settings.CacheRoot,
+                    eewSources: _settings.EewSources);
                 _wolfxClient = client;
                 _wolfxCancellation = new CancellationTokenSource();
                 var token = _wolfxCancellation.Token;
@@ -1058,13 +1059,17 @@ public partial class MainWindow : Window
         if (existingIndex >= 0)
         {
             var previous = _earthquakes[existingIndex];
-            var jma = earthquake.Source == EarthquakeSource.Jma;
-            var newlyFinal = jma && earthquake.IsFinal && !previous.IsFinal;
-            if (jma && (previous == earthquake || (previous.IsFinal && !earthquake.IsFinal)))
+            var reportsFinal = earthquake.Source is EarthquakeSource.Jma or EarthquakeSource.Fujian;
+            var newlyFinal = reportsFinal && earthquake.IsFinal && !previous.IsFinal;
+            if (reportsFinal && (previous == earthquake || (previous.IsFinal && !earthquake.IsFinal)))
                 return;
+            // A regional relay can win the race with the national report.
+            // Use the national parameters for the same serial without sounding a second alert.
+            var nationalCopy = previous.IsRegionalAlert && earthquake.Source == EarthquakeSource.Cenc &&
+                               earthquake.Serial is not null && earthquake.Serial == previous.Serial;
             if (previous.Serial is int previousSerial &&
                 earthquake.Serial is int incomingSerial &&
-                (incomingSerial < previousSerial || (incomingSerial == previousSerial && !newlyFinal)))
+                (incomingSerial < previousSerial || (incomingSerial == previousSerial && !newlyFinal && !nationalCopy)))
             {
                 return;
             }
@@ -1083,7 +1088,7 @@ public partial class MainWindow : Window
             {
                 _audio.PlayTogether(reportSound, EarthquakeSound.Alert);
             }
-            else
+            else if (!nationalCopy)
             {
                 _audio.Play(reportSound);
             }

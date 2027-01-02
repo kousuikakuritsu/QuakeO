@@ -111,16 +111,15 @@ public sealed class ShindoTicker : Canvas
         _lines.Clear();
         var cenc = info.Source == EarthquakeSource.Cenc;
         var available = Width - BadgeWidth(cenc) - 12;
-        var areas = bands.Where(p => cenc ? p.Value >= _settings.MinimumIntensity && p.Value <= 12 : MeetsThreshold(p.Value))
-            .Select(p => (Band: p.Value, Code: p.Key, Name: (cenc ? null : JmaObservations.AreaName(bands, p.Key)) ?? mapNames.GetValueOrDefault(p.Key)))
-            .Where(p => !string.IsNullOrWhiteSpace(p.Name))
-            .DistinctBy(p => (p.Band, p.Name))
-            .OrderByDescending(p => p.Band);
+        var areas = cenc
+            ? CencIntensityAreas.Group(bands, mapNames, _settings.MinimumIntensity)
+                .Select(a => (a.Band, a.Code, Name: a.DisplayName))
+            : JmaIntensityAreas.Group(bands, mapNames, _settings.MinimumBand);
         string? place = null;
         var detailed = info.JmaObservationTitle == EarthquakeInformation.DetailTitle;
-        foreach (var area in areas)
+        foreach (var area in areas.OrderByDescending(p => p.Band))
         {
-            var name = area.Name!;
+            var name = area.Name;
             place ??= detailed ? District(area.Code) ?? name : name;
             if (_lines.Count > 0 && _lines[^1].Band == area.Band)
             {

@@ -24,6 +24,7 @@ internal sealed class VirtualBulletins(IntensityRegionLayer layer, string eventI
     private readonly bool _mainland = layer.Scale == IntensityRegionScale.ChinaMacroseismic;
     private readonly VirtualNetwork.Signal[] _arrivals = signals.OrderBy(s => s.S).ToArray();
     private readonly Dictionary<string, byte> _peaks = new(StringComparer.Ordinal);
+    private readonly PriorityQueue<int, long> _rising = new();
     private int _received;
     private DateTimeOffset? _flashDue;
     private DateTimeOffset? _flashIssued;
@@ -36,24 +37,42 @@ internal sealed class VirtualBulletins(IntensityRegionLayer layer, string eventI
     // An F9 event may start with all waves already past the stations. Keep it
     // until the pending flash and the last possible relocation are processed.
     internal bool AwaitingReport => _location is not null ||
+        _changed && _detail is not null ||
         (_detail is null && _peaks.Count > 0 &&
          ((_flashDue.HasValue && !_flashIssued.HasValue) || (_received >= 3 && _received > _attempted)));
 
-    internal EarthquakeInformation? Advance(DateTimeOffset now, Earthquake? previous, CancellationToken token)
+    private void Collect(int index, DateTimeOffset now)
     {
-        while (_received < _arrivals.Length && _arrivals[_received].S <= now)
+        ref readonly var sensor = ref _arrivals[index];
+        if (sensor.AreaCode is not { } code)
+            return;
+        var band = (byte)sensor.Observed(now);
+        if (_japan && band >= 3)
         {
-            var sensor = _arrivals[_received++];
-            // Preserve peaks even after shaking decays or the simulation starts
-            // with elapsed time. Never use a future reading or the EEW forecast.
-            var band = (byte)sensor.Level(sensor.S);
-            if (sensor.AreaCode is not { } code || band <= _peaks.GetValueOrDefault(code))
-                continue;
+            var due = sensor.Reached(3).AddSeconds(15);
+            if (_flashDue is null || due < _flashDue)
+                _flashDue = due;
+        }
+        if (band > _peaks.GetValueOrDefault(code))
+        {
             _peaks[code] = band;
             _changed = true;
-            if (_japan && band >= 3)
-                _flashDue ??= sensor.S.AddSeconds(15);
         }
+        if (band < sensor.Peak)
+            _rising.Enqueue(index, sensor.Reached(band + 1).UtcTicks);
+    }
+
+    internal EarthquakeInformation? Advance(DateTimeOffset now, Earthquake? previous, CancellationToken token)
+    {
+        // Wake each instrument only at a band crossing. On a clock jump,
+        // read its running maximum once instead of replaying every step.
+        while (_rising.TryPeek(out var index, out var ticks) && ticks <= now.UtcTicks)
+        {
+            _rising.Dequeue();
+            Collect(index, now);
+        }
+        while (_received < _arrivals.Length && _arrivals[_received].S <= now)
+            Collect(_received++, now);
 
         if (_peaks.Count == 0)
             return null;
@@ -84,7 +103,7 @@ internal sealed class VirtualBulletins(IntensityRegionLayer layer, string eventI
                 // Relocate with the observations now available, even if there
                 // was no successful early warning. No F9 source is passed in.
                 _attempted = _received;
-                var picks = signals.TakeWhile(s => s.P <= now).Select(s => s.Read(now)).ToArray();
+                var picks = VirtualNetwork.ReadPicks(signals, now, out _);
                 _location = Task.Run(() => VirtualLocator.Locate(picks, layer, previous, token), token);
             }
             if (_location is not { IsCompleted: true } task)
@@ -108,7 +127,7 @@ internal sealed class VirtualBulletins(IntensityRegionLayer layer, string eventI
             { IsVirtual = true };
         }
 
-        if (!_changed || (now < _nextRevision && _received < _arrivals.Length))
+        if (!_changed || (now < _nextRevision && (_received < _arrivals.Length || _rising.Count > 0)))
             return null;
         _changed = false;
         _nextRevision = now.AddSeconds(5);

@@ -696,7 +696,7 @@ public sealed partial class IntensityRegionLayer
         return (int)Math.Clamp(Math.Floor(adjustedIntensity + 0.5), minimumIntensity, 12);
     }
 
-    private static double GetEquivalentInterfaceSourceRadiusKm(double magnitude)
+    internal static double GetEquivalentInterfaceSourceRadiusKm(double magnitude)
     {
         // Strasser et al. (2010), median rupture-area relation for interface earthquakes.
         var ruptureAreaKm2 = Math.Pow(

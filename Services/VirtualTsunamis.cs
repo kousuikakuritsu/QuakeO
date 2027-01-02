@@ -1,72 +1,136 @@
 using QuakeO.Maps;
 using QuakeO.Models;
+using static QuakeO.Services.VirtualTsunamiModel;
 
 namespace QuakeO.Services;
 
-// Separate lifetime from the seismic waves: the last coastal reading can be
-// hours after the EEW has ended. Nothing is sent to the live JMA/Wolfx clients.
+// The JMA bulletin and gauge network share an event ID, never a source solution.
+// Each event is corrected independently before merging the national display.
 internal sealed class VirtualTsunamis(Lazy<VirtualOcean>? ocean)
 {
-    private sealed record Wave(string? EventId, string Code, string Name, DateTimeOffset Issue, DateTimeOffset Estimated,
-        double Forecast, DateTimeOffset First, DateTimeOffset Crest, double Peak, DateTimeOffset End);
+    private enum Stage { SeekingFirst, Initial, Final, Measured }
 
-    private readonly List<(string? EventId, Task<List<Wave>> Calculation)> _pending = [];
-    private readonly HashSet<string> _failed = [];
-    private readonly List<Wave> _waves = [];
+    private sealed class Scenario
+    {
+        internal Task<TideGauges>? Instruments;
+        internal TideGauges? Gauges;
+        internal Earthquake? Latest;
+        internal Stage Stage;
+        internal readonly Queue<Earthquake> Candidates = [];
+        internal bool RequiresEew;
+        internal bool Finished;
+        internal bool Failed;
+        internal DateTimeOffset Due = DateTimeOffset.MaxValue;
+        internal Task<Prediction[]>? Calculation;
+        internal Earthquake? Computing;
+        internal Prediction[] Forecasts = [];
+        internal readonly Dictionary<string, Measurement> Readings = [];
+        internal readonly List<Coast> Coasts = [];
+        internal DateTimeOffset NextSample = DateTimeOffset.MaxValue;
+    }
+
+    private readonly record struct Coast(string Code, string Name, DateTimeOffset Arrival, double Height,
+        Measurement? Reading);
+
+    private readonly Dictionary<string, Scenario> _events = [];
+    private readonly HashSet<string> _unresolved = [];
     private CancellationTokenSource? _stop;
-    private DateTimeOffset _next = DateTimeOffset.MaxValue;
     private TsunamiReport? _last;
 
     internal event Action<TsunamiReport?>? Updated;
+    internal event Action<VirtualTsunamiFront[]>? FrontsChanged;
     internal event Action<Exception>? Failed;
 
-    internal void Add(Earthquake source)
+    private void RefreshFronts() => FrontsChanged?.Invoke(
+        _events.Values.Select(s => s.Gauges?.Front).OfType<VirtualTsunamiFront>().ToArray());
+
+    internal void Begin(string eventId, Earthquake hidden)
     {
-        if (source.Magnitude < 6.5 || source.DepthKm >= 100 ||
-            source.Latitude is < 19 or > 50 || source.Longitude is < 117 or > 155)
+        // Register even a small, deep or inland exercise. Its inferred parameters
+        // can be quite different, and only those may qualify it for a forecast.
+        var scenario = new Scenario();
+        _events.Add(eventId, scenario);
+        if (ocean is null || !InRange(hidden))
             return;
-        if (ocean is null)
-        {
-            if (source.EventId is not null)
-                _failed.Add(source.EventId);
-            return;
-        }
         var token = (_stop ??= new CancellationTokenSource()).Token;
-        _pending.Add((source.EventId, Task.Run(() => Generate(ocean.Value, source, token), token)));
+        scenario.Instruments = Task.Run(() => new TideGauges(ocean.Value, hidden, token), token);
     }
 
-    private static List<Wave> Generate(VirtualOcean sea, Earthquake source, CancellationToken token)
+    internal void RequireEewForForecast(string eventId)
     {
-        // Synthetic attenuation for training only. No fault plane, seafloor
-        // displacement, tide or measured bathymetry is available in the F9 input.
-        var m = Math.Min(9.5, source.Magnitude);
-        var amplitude = 0.6 * Math.Pow(10, (m - 7) * 0.85) * Math.Pow(1 - Math.Max(0, source.DepthKm) / 100, 2);
-        var routes = sea.Routes(source.Latitude, source.Longitude, 3600 * Math.Clamp(m - 5.5, 1, 4), token);
-        if (!routes.Any(r => r.Km <= 600))
-            return [];
+        if (_events.TryGetValue(eventId, out var state))
+            state.RequiresEew = true;
+    }
 
-        var issue = source.OriginTimeUtc.AddMinutes(2);
-        var waves = new List<Wave>();
-        foreach (var route in routes)
+    internal void Accept(Earthquake report, bool measured = false)
+    {
+        if (report is not { IsVirtualReport: true, Source: EarthquakeSource.Jma, EventId: { } id } ||
+            !_events.TryGetValue(id, out var state) || state.Finished)
+            return;
+
+        // A distant earthquake bulletin is not an EEW. Only an actual JMA
+        // warning or forecast for this event can enable seismic predictions.
+        if (state.RequiresEew)
         {
-            // Indirect routes around headlands/islands lose additional energy.
-            var path = Math.Pow(65 / (65 + route.Km), 0.85) * Math.Exp(-route.Km / 1100 - route.DetourKm / 105);
-            var height = amplitude * path;
-            if (height < 0.05)
-                continue;
-
-            // One virtual tide gauge per forecast area. Its first reading and
-            // maximum need not match the forecast for the entire coastline.
-            var phase = route.Km * 0.29 + route.Seconds * 0.017 + source.Longitude;
-            var seconds = Math.Max(60, route.Seconds + 60);
-            var eta = source.OriginTimeUtc.AddSeconds(seconds);
-            var first = source.OriginTimeUtc.AddSeconds(seconds * (1 + 0.08 * Math.Sin(phase)) + 50);
-            var crest = first.AddMinutes(12 + 6 * Math.Cos(phase));
-            var peak = height * (0.85 + 0.32 * Math.Sin(phase * 2));
-            var end = crest.AddMinutes(45 + 30 * (m - 6.5));
-            waves.Add(new Wave(source.EventId, route.Code, route.Name, issue, eta, height, first, crest, peak, end));
+            if (measured)
+                return;
+            state.RequiresEew = false;
         }
-        return waves;
+
+        if (!measured && !report.IsFinal)
+        {
+            // A plausible magnitude and depth alone do not guarantee a route to
+            // a coast. Keep report order while the first candidates are checked.
+            if (state.Stage == Stage.SeekingFirst && InRange(report))
+                state.Candidates.Enqueue(report);
+            return;
+        }
+
+        if (!measured && state.Stage is Stage.Final or Stage.Measured)
+            return;
+
+        // The final EEW can also withdraw a forecast. A later hypocenter
+        // bulletin takes precedence even if a delayed EEW is still in flight.
+        state.Stage = measured ? Stage.Measured : Stage.Final;
+        state.Candidates.Clear();
+        if (SameSolution(state.Computing, report))
+            return;
+        state.Computing = null;
+        if (!state.Failed && SameSolution(state.Latest, report))
+            return;
+        // Fast-forward can deliver a final or measured solution before the
+        // prepared first forecast was displayed. Do not flash a stale first page.
+        if (state.Due != DateTimeOffset.MaxValue)
+        {
+            state.Latest = null;
+            state.Forecasts = [];
+            state.Due = DateTimeOffset.MaxValue;
+        }
+        state.Candidates.Enqueue(report);
+    }
+
+    private static bool SameSolution(Earthquake? previous, Earthquake report) =>
+        previous is not null && previous.Latitude == report.Latitude && previous.Longitude == report.Longitude &&
+        previous.Magnitude == report.Magnitude && previous.DepthKm == report.DepthKm &&
+        previous.OriginTimeUtc == report.OriginTimeUtc;
+
+    internal void Finish(string eventId)
+    {
+        if (_events.TryGetValue(eventId, out var state))
+            state.Finished = true;
+    }
+
+    internal bool IsUnresolved(string eventId) =>
+        _unresolved.Contains(eventId) ||
+        (_events.TryGetValue(eventId, out var state) && state.Coasts.Count == 0 &&
+         (state.Failed || state.Latest is null || state.Due != DateTimeOffset.MaxValue ||
+          state.Candidates.Count != 0 || state.Calculation is not null));
+
+    internal TsunamiLevel? LevelFor(string eventId)
+    {
+        if (!_events.TryGetValue(eventId, out var state) || state.Coasts.Count == 0)
+            return null;
+        return Classify(state.Coasts.Max(c => c.Height)).Level;
     }
 
     internal static (TsunamiLevel Level, string Height) Classify(double meters) => meters switch
@@ -79,82 +143,197 @@ internal sealed class VirtualTsunamis(Lazy<VirtualOcean>? ocean)
         _ => (TsunamiLevel.Forecast, Strings.TsunamiBelowAdvisory)
     };
 
-    // Do not turn a pending or failed simulation into an all-clear.
-    internal bool IsUnresolved(string eventId)
-    {
-        foreach (var pending in _pending)
-            if (pending.EventId == eventId)
-                return true;
-        return _failed.Contains(eventId);
-    }
-
-    // The coast panel combines all scenarios. A JMA detail page belongs to just one.
-    internal TsunamiLevel? LevelFor(string eventId, DateTimeOffset now)
-    {
-        var peak = 0d;
-        foreach (var wave in _waves)
-            if (wave.EventId == eventId && wave.Issue <= now && now < wave.End)
-                peak = Math.Max(peak, wave.Forecast);
-        return peak > 0 ? Classify(peak).Level : null;
-    }
-
     internal void Advance(DateTimeOffset now)
     {
-        for (var i = _pending.Count - 1; i >= 0; i--)
+        var changed = false;
+        foreach (var (id, state) in _events)
         {
-            var (eventId, task) = _pending[i];
-            if (!task.IsCompleted)
-                continue;
-            _pending.RemoveAt(i);
-            if (task.IsCompletedSuccessfully)
+            Poll(state, now);
+            // An offshore event may have no EEW and still have an active
+            // station network. Listen independently of its reporting lifetime.
+            var gaugesOnly = (state.RequiresEew || state.Finished) && state.Latest is null &&
+                             state.Calculation is null && state.Candidates.Count == 0;
+            if (gaugesOnly && state.Gauges is { HasPendingReadings: true } gauges)
             {
-                _waves.AddRange(task.Result);
-                foreach (var wave in task.Result)
-                    if (wave.Issue < _next)
-                        _next = wave.Issue;
+                if (gauges.HasNewReadings(now))
+                    state.NextSample = now;
+                else if (state.NextSample == DateTimeOffset.MaxValue)
+                    continue;
+            }
+            if (now >= state.Due || (state.Due == DateTimeOffset.MaxValue && now >= state.NextSample))
+            {
+                state.Due = DateTimeOffset.MaxValue;
+                var hadCoasts = state.Coasts.Count > 0;
+                Correct(state, now);
+                changed |= hadCoasts || state.Coasts.Count > 0;
+            }
+            if (state.Finished && state.Instruments is null && state.Calculation is null &&
+                state.Candidates.Count == 0 && state.Due == DateTimeOffset.MaxValue && state.NextSample == DateTimeOffset.MaxValue)
+            {
+                // A failed route calculation must not turn into a no-risk
+                // ticker message when the seismic network retires.
+                if (state.Failed)
+                    _unresolved.Add(id);
+                _events.Remove(id);
+                if (state.Gauges?.Front is not null)
+                    RefreshFronts();
+            }
+        }
+        if (changed)
+            Publish(now);
+    }
+
+    private void Poll(Scenario state, DateTimeOffset now)
+    {
+        if (state.Instruments is { IsCompleted: true } instruments)
+        {
+            state.Instruments = null;
+            if (instruments.IsCompletedSuccessfully)
+            {
+                state.Gauges = instruments.Result;
+                if (state.Gauges.Front is not null)
+                    RefreshFronts();
+                if (state.Latest is not null && state.Due == DateTimeOffset.MaxValue && state.Calculation is null)
+                    state.NextSample = now;
+            }
+            else if (instruments.Exception is { } error)
+                Failed?.Invoke(error.GetBaseException());
+        }
+
+        if (state.Calculation is { IsCompleted: true } task)
+        {
+            state.Calculation = null;
+            if (task.IsCompletedSuccessfully && state.Computing is { } computed)
+            {
+                if (state.Stage != Stage.SeekingFirst || task.Result.Length > 0)
+                    SelectForecast(state, computed, task.Result);
             }
             else if (task.Exception is { } error)
             {
-                if (eventId is not null)
-                    _failed.Add(eventId);
+                state.Failed = true;
                 Failed?.Invoke(error.GetBaseException());
             }
+            state.Computing = null;
         }
-        if (now < _next)
+        if (state.Calculation is not null || !state.Candidates.TryDequeue(out var solution))
             return;
-
-        // Batch new observations so a large wave train cannot restart the
-        // pager or play an update sound on every frame. New events bypass it.
-        _waves.RemoveAll(w => now >= w.End);
-        _next = DateTimeOffset.MaxValue;
-        foreach (var wave in _waves)
+        if (!InRange(solution))
         {
-            var due = now < wave.Issue ? wave.Issue : now.AddMinutes(1);
-            if (due < _next)
-                _next = due;
+            SelectForecast(state, solution, []);
+            return;
         }
+        if (ocean is null)
+        {
+            state.Failed = true;
+            return;
+        }
+        var token = (_stop ??= new CancellationTokenSource()).Token;
+        state.Computing = solution;
+        state.Calculation = Task.Run(() => Forecast(ocean.Value, solution, token), token);
+    }
+
+    private static void SelectForecast(Scenario state, Earthquake solution, Prediction[] forecasts)
+    {
+        if (state.Stage == Stage.SeekingFirst)
+        {
+            state.Stage = Stage.Initial;
+            state.Candidates.Clear();
+        }
+        state.Latest = solution;
+        state.Forecasts = forecasts;
+        state.Failed = false;
+        // Compute ahead of time but release the first forecast only two minutes
+        // after the selected report's inferred origin. Revisions cannot move it.
+        state.Due = state.Stage == Stage.Measured || state.Coasts.Count > 0
+            ? DateTimeOffset.MinValue : solution.OriginTimeUtc.AddMinutes(2);
+    }
+
+    private static void Correct(Scenario state, DateTimeOffset now)
+    {
+        state.Coasts.Clear();
+        state.Readings.Clear();
+        var monitoring = state.Gauges?.Sample(now, state.Readings) == true;
+
+        // Estimate common travel-time and amplitude errors from this earthquake
+        // only. Do not extrapolate a single instrument's local amplification.
+        var delays = new List<double>();
+        var ratios = new List<double>();
+        foreach (var f in state.Forecasts)
+        {
+            if (now >= f.Expires || !state.Readings.TryGetValue(f.Code, out var reading))
+                continue;
+            delays.Add((reading.First - f.Arrival).TotalSeconds);
+            var ratio = (double)reading.Height / f.Height;
+            if (ratio > 1 || now >= reading.First.AddMinutes(20))
+                ratios.Add(ratio);
+        }
+        var shift = delays.Count >= 2 ? Math.Clamp(Median(delays), -300, 300) : 0;
+        var factor = ratios.Count >= 2 ? Math.Sqrt(Math.Clamp(Median(ratios), 0.25, 4)) : 1;
+
+        foreach (var f in state.Forecasts)
+        {
+            if (now >= f.Expires)
+                continue;
+            if (state.Readings.Remove(f.Code, out var reading))
+            {
+                // A small first wave is not a peak. Allow a downward revision
+                // only after the exercise's 20-minute observation window.
+                var measured = (double)reading.Height;
+                var height = now < reading.First.AddMinutes(20) ? f.Height : (f.Height + measured) / 2;
+                state.Coasts.Add(new Coast(f.Code, f.Name, reading.First, Math.Max(measured, height), reading));
+            }
+            else
+            {
+                state.Coasts.Add(new Coast(f.Code, f.Name, f.Arrival.AddSeconds(shift), f.Height * factor, null));
+            }
+        }
+        // The seismic solution can miss a coastline altogether. A gauge can
+        // add it, and a later relocation cannot erase a measured maximum.
+        foreach (var reading in state.Readings.Values)
+            if (now < reading.MaximumAt.AddHours(1))
+                state.Coasts.Add(new Coast(reading.Code, reading.Name, reading.First, (double)reading.Height, reading));
+
+        state.NextSample = monitoring || state.Coasts.Count > 0 ? now.AddMinutes(1) : DateTimeOffset.MaxValue;
+    }
+
+    private static double Median(List<double> values)
+    {
+        values.Sort();
+        var mid = values.Count / 2;
+        return (values[(values.Count - 1) / 2] + values[mid]) / 2;
+    }
+
+    private void Publish(DateTimeOffset now)
+    {
         var areas = new List<TsunamiArea>();
         var observations = new List<TsunamiObservation>();
-        foreach (var zone in _waves.Where(w => w.Issue <= now).GroupBy(w => w.Code))
+        foreach (var zone in _events.Values.SelectMany(s => s.Coasts).GroupBy(c => c.Code))
         {
-            var eta = zone.Min(w => w.Estimated);
-            var first = zone.Min(w => w.First);
-            var name = zone.First().Name;
-            var meters = zone.Max(w => w.Forecast);
+            var eta = zone.Min(c => c.Arrival);
+            var meters = zone.Max(c => c.Height);
             var (level, height) = Classify(meters);
-            var arrival = first <= now ? TsunamiArea.Confirmed : TsunamiArea.FormatArrival(eta, now.ToJapanTime().Date);
+            var name = zone.First().Name;
+            Measurement? highest = null;
+            DateTimeOffset? first = null;
+            foreach (var coast in zone)
+            {
+                if (coast.Reading is not { } reading)
+                    continue;
+                if (first is null || reading.First < first)
+                    first = reading.First;
+                if (highest is null || reading.Height > highest.Value.Height)
+                    highest = reading;
+            }
+            if (highest is { } peak)
+                observations.Add(new TsunamiObservation(Strings.FictionalJma, name, "", "", true,
+                    first, peak.MaximumAt, peak.Height));
+            var arrival = first.HasValue ? TsunamiArea.Confirmed : TsunamiArea.FormatArrival(eta, now.ToJapanTime().Date);
             areas.Add(new TsunamiArea(zone.Key, name, level, arrival, height)
             {
-                FirstWaveAt = eta,
+                FirstWaveAt = first ?? eta,
                 VirtualHeightMeters = meters
             });
-            if (now < first)
-                continue;
-            var highest = zone.Where(w => w.First <= now).Select(w => Reading(w, now)).MaxBy(r => r.Height);
-            observations.Add(new TsunamiObservation(Strings.FictionalJma, name, "", "", true,
-                first, highest.Time, highest.Height));
         }
-
         if (areas.Count == 0)
         {
             if (_last is null)
@@ -166,21 +345,14 @@ internal sealed class VirtualTsunamis(Lazy<VirtualOcean>? ocean)
         var snapshot = TsunamiSimulation.CreateReport(areas, now) with
         {
             IsVirtual = true,
+            EventIds = _events.Where(p => p.Value.Coasts.Count > 0).Select(p => p.Key).ToArray(),
             Observations = observations.ToArray()
         };
         if (_last is not null && _last.Areas.SequenceEqual(snapshot.Areas) &&
-            _last.Observations.SequenceEqual(snapshot.Observations))
+            _last.Observations.SequenceEqual(snapshot.Observations) && _last.EventIds.SequenceEqual(snapshot.EventIds))
             return;
         _last = snapshot;
         Updated?.Invoke(snapshot);
-    }
-
-    private static (DateTimeOffset Time, decimal Height) Reading(Wave wave, DateTimeOffset now)
-    {
-        var middle = wave.First + (wave.Crest - wave.First) / 2;
-        var at = now >= wave.Crest ? wave.Crest : now >= middle ? middle : wave.First;
-        var fraction = at == wave.Crest ? 1 : at == middle ? 0.68 : 0.32;
-        return (at, Math.Max(0.01m, Math.Round((decimal)(wave.Peak * fraction), 2)));
     }
 
     internal void Clear()
@@ -188,10 +360,9 @@ internal sealed class VirtualTsunamis(Lazy<VirtualOcean>? ocean)
         _stop?.Cancel();
         _stop?.Dispose();
         _stop = null;
-        _pending.Clear();
-        _failed.Clear();
-        _waves.Clear();
-        _next = DateTimeOffset.MaxValue;
+        _events.Clear();
+        FrontsChanged?.Invoke([]);
+        _unresolved.Clear();
         _last = null;
     }
 }
